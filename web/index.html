@@ -1,0 +1,437 @@
+<title>Pintura VR</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a toy game for one player, bright and friendly
+   IDEA an open-air painter's studio, the overlay looks like a wooden palette edge
+   PICTURE the live 3D studio itself, full screen, already mid-painting
+   COLOUR sky blue world, white panels, tomato red accent, paint swatches
+   TYPE Fredoka + Nunito
+   LAYOUT full-bleed 3D, title + VR button top, palette bar bottom; phone: same, bar wraps */
+:root{color-scheme:light;--ink:#1d1b2e;--panel:rgba(255,255,255,.94);--accent:#e63946;--edge:rgba(29,27,46,.12)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#8ec5f5;color:var(--ink);font:16px/1.4 Nunito,system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;touch-action:none}
+#view canvas{display:block;width:100%;height:100%}
+.top{position:fixed;left:0;right:0;top:0;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 12px) max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));pointer-events:none}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:10px 14px;pointer-events:auto;box-shadow:0 2px 0 rgba(0,0,0,.08)}
+h1{font:600 26px/1.05 Fredoka,Nunito,sans-serif;margin:0;letter-spacing:-.01em}
+.sub{font-size:14px;margin:2px 0 0;opacity:.8}
+#vr{font:600 18px Fredoka,Nunito,sans-serif;background:var(--accent);color:#fff;border:0;border-radius:14px;padding:12px 18px;min-height:48px;cursor:pointer;pointer-events:auto;box-shadow:0 3px 0 #a3222d}
+#vr:active{transform:translateY(2px);box-shadow:0 1px 0 #a3222d}
+#vr[disabled]{background:#7a7891;box-shadow:none;cursor:default}
+#vrnote{font-size:13px;max-width:260px;text-align:right;margin-top:6px}
+.bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:min(980px,calc(100% - 32px));display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center}
+.sw{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.sw button{width:34px;height:34px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px var(--edge);cursor:pointer;padding:0}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink);transform:scale(1.12)}
+.sw .rb{background:conic-gradient(#e63946,#fcbf49,#90be6d,#4cc9f0,#3a56d4,#9b5de5,#f15bb5,#e63946)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+.tools button{font:700 15px Nunito,sans-serif;border:1px solid var(--edge);background:#fff;border-radius:12px;padding:8px 12px;min-height:44px;cursor:pointer;color:var(--ink)}
+.tools button[aria-pressed=true]{background:var(--ink);color:#fff}
+label.size{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+input[type=range]{width:110px;accent-color:var(--accent)}
+#help{font-size:13px;text-align:center;width:100%;margin:0;opacity:.75}
+@media(max-width:600px){h1{font-size:22px}.sub{display:none}.sw button{width:30px;height:30px}#help{display:none}#vrnote{max-width:170px}}
+</style>
+
+<div id="view"></div>
+<div class="top">
+  <div class="card"><h1>Pintura VR</h1><p class="sub">Estúdio de pintura ao ar livre</p></div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end">
+    <button id="vr" type="button">Entrar em VR</button>
+    <div id="vrnote" class="card" hidden></div>
+  </div>
+</div>
+<div class="bar card">
+  <div class="sw" id="sw"></div>
+  <div class="tools">
+    <button id="tBrush" type="button" aria-pressed="true">Pincel</button>
+    <button id="tBall" type="button" aria-pressed="false">Bola de tinta</button>
+    <label class="size">Tamanho <input id="size" type="range" min="3" max="50" value="12"></label>
+    <button id="undo" type="button">Desfazer</button>
+    <button id="clear" type="button">Limpar</button>
+  </div>
+  <p id="help">Arraste numa tela para pintar · arraste no céu para olhar em volta · no modo Bola de tinta, toque para arremessar</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.150.1/three.min.js"></script>
+<script>
+{
+const T = THREE, TAU = Math.PI * 2;
+const COLORS = ['#e63946','#f77f00','#fcbf49','#90be6d','#2a9d8f','#4cc9f0','#3a56d4','#9b5de5','#f15bb5','#7f5539','#1b1b1b','#ffffff'];
+let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const rr = (a, b) => a + (b - a) * rnd();
+
+// ---------- estado
+const st = { color: COLORS[0], rainbow: false, hue: 0, radius: 0.012, tool: 'brush' };
+const undoStack = [];
+const pushUndo = e => { undoStack.push(e); if (undoStack.length > 25) undoStack.shift(); };
+const curColor = () => st.rainbow ? `hsl(${(st.hue % 1) * 360},85%,58%)` : st.color;
+
+// ---------- renderizador
+const view = document.getElementById('view');
+const renderer = new T.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = T.sRGBEncoding;
+renderer.shadowMap.enabled = true;
+renderer.xr.enabled = true;
+view.appendChild(renderer.domElement);
+const scene = new T.Scene();
+scene.background = new T.Color('#8ec5f5');
+scene.fog = new T.Fog('#cfe6f7', 40, 160);
+const rig = new T.Group(); scene.add(rig);
+const camera = new T.PerspectiveCamera(70, 1, 0.01, 400);
+rig.add(camera);
+let yaw = 0, pitch = -0.33;
+camera.position.set(0, 1.62, 0.3);
+const setLook = () => camera.rotation.set(pitch, yaw, 0, 'YXZ');
+setLook();
+
+scene.add(new T.HemisphereLight('#dff1ff', '#6a8f4e', 0.75));
+const sun = new T.DirectionalLight('#fff4e0', 0.95);
+sun.position.set(3, 6, 4); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+scene.add(sun);
+
+const M = (c, r = 0.8, extra = {}) => new T.MeshStandardMaterial(Object.assign({ color: c, roughness: r }, extra));
+function add(geo, mat, pos, parent = scene, rot) {
+  const m = new T.Mesh(geo, mat); m.position.copy(pos); if (rot) m.rotation.set(...rot);
+  m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+}
+const V = (x, y, z) => new T.Vector3(x, y, z);
+const box = (sx, sy, sz, p, c, parent, rot) => add(new T.BoxGeometry(sx, sy, sz), M(c), p, parent, rot);
+const cyl = (rt, rb, h, p, c, parent, rot, r = 0.8) => add(new T.CylinderGeometry(rt, rb, h, 24), M(c, r), p, parent, rot);
+const sph = (r, p, c, parent, sy = 1, rough = 0.35) => { const m = add(new T.SphereGeometry(r, 24, 14), M(c, rough), p, parent); m.scale.y = sy; return m; };
+
+// ---------- telas de pintura
+class PaintCanvas {
+  constructor(w, h, rx, ry, parent, pos, rot) {
+    Object.assign(this, { w, h, rx, ry, bg: '#faf7ee' });
+    this.c = document.createElement('canvas'); this.c.width = rx; this.c.height = ry;
+    this.ctx = this.c.getContext('2d', { willReadFrequently: true });
+    this.ctx.lineCap = 'round'; this.clear();
+    this.tex = new T.CanvasTexture(this.c); this.tex.encoding = T.sRGBEncoding;
+    this.tex.anisotropy = 4;
+    this.mesh = add(new T.PlaneGeometry(w, h), M('#fff', 0.85, { map: this.tex }), pos, parent, rot);
+    this.mesh.userData.pc = this;
+  }
+  ppm() { return this.rx / this.w; }
+  toPx(lp) { return [(lp.x / this.w + 0.5) * this.rx, (0.5 - lp.y / this.h) * this.ry]; }
+  inside(lp) { return Math.abs(lp.x) <= this.w / 2 && Math.abs(lp.y) <= this.h / 2; }
+  stamp(x, y, col, r) { const g = this.ctx; g.fillStyle = col; g.beginPath(); g.arc(x, y, Math.max(1, r), 0, TAU); g.fill(); this.dirty = true; }
+  line(ax, ay, bx, by, col, r) { const g = this.ctx; g.strokeStyle = col; g.lineWidth = Math.max(2, r * 2); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); this.dirty = true; }
+  path(pts, col, r, wob = 3) {
+    for (let i = 1; i < pts.length; i++) this.line(pts[i-1][0] + rr(-wob, wob), pts[i-1][1] + rr(-wob, wob), pts[i][0] + rr(-wob, wob), pts[i][1] + rr(-wob, wob), col, r);
+  }
+  splat(x, y, col, power) {
+    const base = this.ppm() * (0.04 + 0.07 * power);
+    this.stamp(x, y, col, base);
+    for (let i = 0; i < 8 + power * 10; i++) {
+      const a = rnd() * TAU, d = base * rr(0.7, 2.3), r = Math.max(2, base * rr(0.08, 0.3));
+      const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+      this.line(x + Math.cos(a) * d * 0.5, y + Math.sin(a) * d * 0.5, px, py, col, r); this.stamp(px, py, col, r + 1);
+    }
+    for (let i = 0; i < 2 + rnd() * 3; i++) {
+      const dx = x + rr(-base * 0.7, base * 0.7), len = rr(base * 0.8, base * 3.5), r = rr(3, Math.max(4, base / 5));
+      this.line(dx, y, dx, y + len, col, r); this.stamp(dx, y + len, col, r + 2);
+    }
+  }
+  snap() { return this.ctx.getImageData(0, 0, this.rx, this.ry); }
+  restore(img) { this.ctx.putImageData(img, 0, 0); this.dirty = true; }
+  clear() { this.ctx.fillStyle = this.bg; this.ctx.fillRect(0, 0, this.rx, this.ry); this.dirty = true; }
+  update() { if (this.dirty) { this.tex.needsUpdate = true; this.dirty = false; } }
+}
+
+// ---------- mundo
+add(new T.PlaneGeometry(400, 400), M('#6aa84f'), V(0, -0.12, 0), scene, [-Math.PI / 2, 0, 0]);
+[[-30,-8,-60,30,'#5c9a4c'],[25,-10,-70,34,'#518d44'],[-5,-14,-95,40,'#73a066'],[60,-10,-20,30,'#5f9a4c'],[-60,-10,10,32,'#5f9a50']]
+  .forEach(([x,y,z,r,c]) => sph(r, V(x, y, z), c, scene, 0.45, 0.9));
+cyl(3.2, 3.2, 0.12, V(0, -0.06, -0.8), '#9e6e45');
+for (let i = 0; i < 9; i++) box(6.3, 0.005, 0.02, V(0, 0.002, -3.6 + i * 0.7), '#7d5233');
+box(5, 3, 0.25, V(0, 1.5, -3.35), '#eeeae0');
+box(5.2, 0.12, 0.35, V(0, 3.02, -3.35), '#c06b4c');
+const mural = new PaintCanvas(4.4, 2.4, 1408, 768, scene, V(0, 1.5, -3.215));
+const wood = '#8c5b33';
+const easel = new T.Group(); easel.position.set(0, 0, -0.85); scene.add(easel);
+box(0.04, 1.9, 0.04, V(-0.38, 0.95, 0), wood, easel, [-0.14, 0, -0.1]);
+box(0.04, 1.9, 0.04, V(0.38, 0.95, 0), wood, easel, [-0.14, 0, 0.1]);
+box(0.04, 1.8, 0.04, V(0, 0.85, -0.35), wood, easel, [0.31, 0, 0]);
+box(1.05, 0.05, 0.08, V(0, 0.86, 0.08), wood, easel);
+box(1.04, 0.79, 0.03, V(0, 1.28, 0.02), '#664324', easel, [-0.14, 0, 0]);
+const big = new PaintCanvas(1, 0.75, 1024, 768, easel, V(0, 1.28, 0.04), [-0.14, 0, 0]);
+const easel2 = new T.Group(); easel2.position.set(-1.35, 0, -0.35); easel2.rotation.y = 0.87; scene.add(easel2);
+box(0.03, 1.5, 0.03, V(-0.22, 0.75, 0), wood, easel2, [-0.14, 0, -0.1]);
+box(0.03, 1.5, 0.03, V(0.22, 0.75, 0), wood, easel2, [-0.14, 0, 0.1]);
+box(0.62, 0.04, 0.07, V(0, 0.84, 0.07), wood, easel2);
+const small = new PaintCanvas(0.55, 0.55, 512, 512, easel2, V(0, 1.15, 0.04), [-0.14, 0, 0]);
+const canvases = [mural, big, small];
+const table = new T.Group(); table.position.set(1.1, 0, -0.45); scene.add(table);
+cyl(0.32, 0.32, 0.04, V(0, 0.72, 0), '#ddd6c4', table);
+cyl(0.03, 0.04, 0.72, V(0, 0.36, 0), '#4b4b52', table);
+for (let i = 0; i < 6; i++) { const a = i * TAU / 6, p = V(Math.cos(a) * 0.19, 0.8, Math.sin(a) * 0.19);
+  cyl(0.045, 0.045, 0.12, p, '#e8e8ee', table); cyl(0.043, 0.043, 0.01, p.clone().setY(0.858), COLORS[i * 2], table, null, 0.2); }
+[V(-2.3, 0, -2.4), V(2.3, 0, -2.4), V(2.4, 0, 0.6)].forEach(p => {
+  cyl(0.2, 0.15, 0.4, p.clone().setY(0.2), '#c0664a');
+  for (let j = 0; j < 5; j++) sph(0.18, V(p.x + rr(-0.1, 0.1), 0.55 + j * 0.08, p.z + rr(-0.1, 0.1)), `hsl(120,40%,${36 + j * 3}%)`, scene, 1.3);
+});
+
+// ---------- fitas 3D no ar
+const MAXP = 400;
+const ribbons = [];
+class Ribbon {
+  constructor() {
+    this.n = 0; this.pos = new Float32Array(MAXP * 6); this.col = new Float32Array(MAXP * 6);
+    const g = new T.BufferGeometry(), idx = [];
+    for (let i = 0; i < MAXP - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    g.setIndex(idx);
+    g.setAttribute('position', new T.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new T.BufferAttribute(this.col, 3));
+    g.setDrawRange(0, 0);
+    this.g = g; this.last = null;
+    this.mesh = new T.Mesh(g, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.5, emissive: '#222' }));
+    this.mesh.frustumCulled = false; scene.add(this.mesh); ribbons.push(this);
+  }
+  add(p, side, css) {
+    if (this.n >= MAXP || (this.last && p.distanceTo(this.last) < 0.004)) return;
+    const c = new T.Color(css), i = this.n * 6;
+    this.pos.set([p.x + side.x, p.y + side.y, p.z + side.z, p.x - side.x, p.y - side.y, p.z - side.z], i);
+    this.col.set([c.r, c.g, c.b, c.r, c.g, c.b], i);
+    this.n++; this.last = p.clone();
+    this.g.attributes.position.needsUpdate = this.g.attributes.color.needsUpdate = true;
+    this.g.setDrawRange(0, Math.max(0, this.n - 1) * 6); this.g.computeVertexNormals(); this.g.computeBoundingSphere();
+  }
+}
+
+// ---------- bolas de tinta
+const balls = [];
+function throwBall(from, vel, color) {
+  const m = sph(0.035, from, color, scene, 1, 0.15);
+  balls.push({ m, vel, color, life: 6 });
+}
+const tmpA = new T.Vector3(), tmpB = new T.Vector3();
+function updateBalls(dt) {
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i]; b.life -= dt;
+    const from = b.m.position.clone(); b.vel.y -= 9.8 * dt;
+    const to = from.clone().addScaledVector(b.vel, dt);
+    let hit = false;
+    for (const c of canvases) {
+      c.mesh.worldToLocal(tmpA.copy(from)); c.mesh.worldToLocal(tmpB.copy(to));
+      if (tmpA.z >= 0 && tmpB.z < 0) {
+        const lp = tmpA.clone().lerp(tmpB, tmpA.z / (tmpA.z - tmpB.z));
+        if (c.inside(lp)) { const [x, y] = c.toPx(lp); c.splat(x, y, b.color, Math.min(1, Math.max(0.25, b.vel.length() / 10))); hit = true; pulse('right', 0.6, 80); break; }
+      }
+    }
+    b.m.position.copy(to);
+    if (hit || b.life <= 0 || to.y < -0.2) { scene.remove(b.m); balls.splice(i, 1); }
+  }
+}
+
+// ---------- pincel e paleta (VR)
+const brush = new T.Group(); brush.rotation.x = -0.44;
+cyl(0.007, 0.011, 0.2, V(0, 0, -0.06), '#d93a46', brush, [-Math.PI / 2, 0, 0], 0.25);
+cyl(0.008, 0.007, 0.04, V(0, 0, -0.18), '#ccccd6', brush, [-Math.PI / 2, 0, 0], 0.25);
+cyl(0.002, 0.008, 0.04, V(0, 0, -0.22), '#e8d2a6', brush, [-Math.PI / 2, 0, 0]);
+const tip = sph(1, V(0, 0, -0.245), '#fff', brush, 1, 0.15);
+const held = sph(0.035, V(0, 0.05, -0.05), '#fff', scene); held.visible = false;
+const palette = new T.Group(); palette.position.set(0.06, 0.02, -0.06); palette.rotation.set(-0.96, 0, -0.17);
+const board = cyl(0.14, 0.14, 0.012, V(0, 0, 0), '#c89a60', palette); board.scale.set(1.15, 1, 0.9);
+cyl(0.022, 0.022, 0.014, V(-0.1, 0, 0.05), '#33261a', palette);
+const blobs = COLORS.map((c, i) => {
+  const a = Math.PI * 0.9 - i * (Math.PI * 1.65 / (COLORS.length - 1));
+  return { m: sph(0.017, V(Math.cos(a) * 0.115, 0.009, -Math.sin(a) * 0.09), c, palette, 0.45, 0.15), color: c, rainbow: false };
+});
+const rbG = new T.Group(); rbG.position.set(0.01, 0.01, 0); palette.add(rbG);
+for (let i = 0; i < 6; i++) sph(0.009, V(Math.cos(i * TAU / 6) * 0.012, 0, Math.sin(i * TAU / 6) * 0.012), `hsl(${i * 60},85%,58%)`, rbG, 0.6);
+blobs.push({ m: rbG, color: null, rainbow: true });
+
+const hands = {};
+for (let i = 0; i < 2; i++) {
+  const grip = renderer.xr.getControllerGrip(i); rig.add(grip);
+  const shell = cyl(0.018, 0.022, 0.11, V(0, -0.02, 0.035), '#ececf0', grip, [-1.22, 0, 0], 0.4);
+  grip.addEventListener('connected', e => {
+    const h = e.data.handedness; hands[h] = { grip, src: e.data, prev: {}, last: grip.position.clone(), vel: new T.Vector3(), stroke: null, painting: null, lastPx: null };
+    if (h === 'right') { grip.add(brush); grip.add(held); held.visible = false; }
+    if (h === 'left') grip.add(palette);
+  });
+  grip.addEventListener('disconnected', e => { delete hands[e.data.handedness]; });
+}
+function pulse(h, amp, ms) { try { hands[h]?.src.gamepad?.hapticActuators?.[0]?.pulse(amp, ms); } catch (_) {} }
+
+function setColor(c, rb) { st.color = c ?? st.color; st.rainbow = rb; refresh(); }
+function refresh() {
+  tip.material.color.set(curColor()); held.material.color.set(curColor());
+  tip.scale.setScalar(st.radius);
+  document.querySelectorAll('#sw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === (st.rainbow ? 'rb' : st.color))));
+}
+
+function paintAt(c, x, y, r, key) {
+  if (key.painting !== c) { pushUndo({ c, img: c.snap() }); key.painting = c; c.stamp(x, y, curColor(), r); }
+  else c.line(key.lastPx[0], key.lastPx[1], x, y, curColor(), r);
+  key.lastPx = [x, y];
+}
+
+const wp = new T.Vector3(), lp = new T.Vector3();
+let snapReady = true;
+function xrFrame(dt) {
+  const R = hands.right, L = hands.left;
+  if (R) {
+    const gp = R.src.gamepad, b = gp ? gp.buttons : [];
+    R.grip.getWorldPosition(wp);
+    R.vel.lerp(wp.clone().sub(R.last).divideScalar(Math.max(dt, 0.001)), 0.5); R.last.copy(wp);
+    tip.getWorldPosition(wp);
+    for (const bl of blobs) { bl.m.getWorldPosition(lp);
+      if (wp.distanceTo(lp) < 0.028 && (bl.rainbow !== st.rainbow || (!bl.rainbow && bl.color !== st.color))) { setColor(bl.color, bl.rainbow); pulse('right', 0.5, 50); } }
+    let touching = null;
+    for (const c of canvases) { c.mesh.worldToLocal(lp.copy(wp)); if (lp.z < 0.008 && lp.z > -0.07 && c.inside(lp)) { touching = c; break; } }
+    if (touching) {
+      const pr = Math.min(1, Math.max(0.3, (0.008 - lp.z) / 0.03));
+      const [x, y] = touching.toPx(lp);
+      paintAt(touching, x, y, st.radius * touching.ppm() * (0.4 + 0.6 * pr), R);
+      if ((R.hz = (R.hz || 0) - dt) <= 0) { pulse('right', 0.15 + 0.25 * pr, 30); R.hz = 0.05; }
+    } else R.painting = null;
+    const trig = b[0] ? b[0].value : 0;
+    if (trig > 0.1 && !touching) {
+      if (!R.stroke || R.stroke.n >= MAXP) { R.stroke = new Ribbon(); pushUndo({ ribbon: R.stroke }); }
+      const side = V(1, 0, 0).applyQuaternion(tip.getWorldQuaternion(new T.Quaternion())).multiplyScalar(st.radius * (0.6 + 1.4 * trig));
+      R.stroke.add(wp.clone(), side, curColor());
+    } else R.stroke = null;
+    const grip = b[1] && b[1].pressed;
+    if (grip && !R.prev.grip) held.visible = true;
+    if (!grip && R.prev.grip && held.visible) {
+      held.visible = false; held.getWorldPosition(lp);
+      let v = R.vel.clone().multiplyScalar(1.4);
+      if (v.length() < 1) v = V(0, 0, -3).applyQuaternion(R.grip.getWorldQuaternion(new T.Quaternion()));
+      throwBall(lp.clone(), v, curColor());
+    }
+    R.prev.grip = grip;
+    const a = b[4] && b[4].pressed, bb = b[5] && b[5].pressed;
+    if (a && !R.prev.a) { doUndo(); pulse('right', 0.3, 50); }
+    if (bb && !R.prev.b) setColor(null, !st.rainbow);
+    R.prev.a = a; R.prev.b = bb;
+    const sy = gp && gp.axes.length > 3 ? gp.axes[3] : 0;
+    if (Math.abs(sy) > 0.3) { st.radius = Math.min(0.05, Math.max(0.003, st.radius * (1 - sy * dt * 1.5))); refresh(); }
+  }
+  if (L) {
+    const gp = L.src.gamepad, b = gp ? gp.buttons : [];
+    const x = b[4] && b[4].pressed;
+    if (x && !L.prev.x) doClear();
+    L.prev.x = x;
+    const sx = gp && gp.axes.length > 2 ? gp.axes[2] : 0;
+    if (Math.abs(sx) > 0.7 && snapReady) {
+      snapReady = false; const ang = -Math.sign(sx) * Math.PI / 6;
+      camera.getWorldPosition(wp);
+      rig.position.sub(wp).applyAxisAngle(V(0, 1, 0), ang).add(wp); rig.rotation.y += ang;
+    } else if (Math.abs(sx) < 0.3) snapReady = true;
+  }
+}
+
+function doUndo() { const e = undoStack.pop(); if (!e) return; if (e.ribbon) scene.remove(e.ribbon.mesh); else if (e.all) e.all.forEach(([c, i]) => c.restore(i)); else e.c.restore(e.img); }
+function doClear() { pushUndo({ all: canvases.map(c => [c, c.snap()]) }); canvases.forEach(c => c.clear()); ribbons.forEach(r => scene.remove(r.mesh)); ribbons.length = 0; }
+
+// ---------- modo tela (mouse / toque)
+const ray = new T.Raycaster(), ndc = new T.Vector2(), ptr = { painting: null, lastPx: null };
+let drag = null;
+function hitAt(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects(canvases.map(c => c.mesh))[0];
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  renderer.domElement.setPointerCapture(e.pointerId);
+  const h = hitAt(e);
+  if (st.tool === 'ball') { const o = camera.getWorldPosition(new T.Vector3()); throwBall(o.clone().addScaledVector(ray.ray.direction, 0.3), ray.ray.direction.clone().multiplyScalar(9).add(V(0, 1, 0)), curColor()); return; }
+  if (h) { drag = 'paint'; ptr.painting = null; paintFromHit(h); }
+  else drag = { x: e.clientX, y: e.clientY, yaw, pitch };
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (drag === 'paint') { const h = hitAt(e); if (h) paintFromHit(h); else ptr.painting = null; }
+  else if (drag) { yaw = drag.yaw + (e.clientX - drag.x) * 0.004; pitch = Math.max(-1.2, Math.min(1.2, drag.pitch + (e.clientY - drag.y) * 0.004)); setLook(); }
+});
+const end = () => { drag = null; ptr.painting = null; };
+renderer.domElement.addEventListener('pointerup', end);
+renderer.domElement.addEventListener('pointercancel', end);
+function paintFromHit(h) { const c = h.object.userData.pc; paintAt(c, h.uv.x * c.rx, (1 - h.uv.y) * c.ry, st.radius * c.ppm(), ptr); }
+
+// ---------- barra de controles
+const sw = document.getElementById('sw');
+sw.innerHTML = COLORS.map(c => `<button type="button" data-c="${c}" style="background:${c}" aria-label="Cor ${c}"></button>`).join('') + '<button type="button" class="rb" data-c="rb" aria-label="Arco-íris"></button>';
+sw.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.dataset.c === 'rb' ? setColor(null, true) : setColor(b.dataset.c, false); });
+const tB = document.getElementById('tBrush'), tL = document.getElementById('tBall');
+const setTool = t => { st.tool = t; tB.setAttribute('aria-pressed', String(t === 'brush')); tL.setAttribute('aria-pressed', String(t === 'ball')); };
+tB.onclick = () => setTool('brush'); tL.onclick = () => setTool('ball');
+document.getElementById('size').oninput = e => { st.radius = e.target.value / 1000; refresh(); };
+document.getElementById('undo').onclick = doUndo;
+document.getElementById('clear').onclick = doClear;
+addEventListener('keydown', e => { if (e.key === 'z') doUndo(); if (e.key >= '1' && e.key <= '9') setColor(COLORS[e.key - 1], false); if (e.key === 'r') setColor(null, !st.rainbow); });
+
+// ---------- botão VR
+const vrBtn = document.getElementById('vr'), note = document.getElementById('vrnote');
+const say = t => { note.textContent = t; note.hidden = false; };
+let session = null;
+if (!navigator.xr) { vrBtn.disabled = true; say('Para jogar em VR, abra esta página no navegador do Meta Quest.'); }
+else navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (!ok) { vrBtn.disabled = true; say('Este aparelho não tem VR. Abra no navegador do Meta Quest, ou pinte aqui com o mouse ou o dedo.'); } }).catch(() => {});
+vrBtn.onclick = async () => {
+  if (session) { session.end(); return; }
+  try {
+    session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    renderer.xr.setReferenceSpaceType('local-floor');
+    await renderer.xr.setSession(session);
+    camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+    rig.position.set(0, 0, 0.25);
+    vrBtn.textContent = 'Sair do VR';
+    session.addEventListener('end', () => { session = null; vrBtn.textContent = 'Entrar em VR'; rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); camera.position.set(0, 1.62, 0.3); setLook(); });
+  } catch (err) { session = null; say('O navegador bloqueou o VR aqui (' + err.name + '). Abra a página em tela cheia no navegador do Quest.'); }
+};
+
+// ---------- cena inicial já pintada
+function demo() {
+  const c = big;
+  for (let y = 0; y < 470; y += 12) { const t = y / 470, col = new T.Color('#3373d9').lerp(new T.Color('#fba673'), Math.pow(t, 1.4)).getStyle();
+    const pts = []; for (let x = -20; x < 1064; x += 60) pts.push([x, y + Math.sin(x * 0.01 + y) * 4]); c.path(pts, col, 13, 2); }
+  [[95,'#ffd95a'],[80,'#ffe066'],[62,'#fff07a']].forEach(([r, col]) => c.stamp(720, 330, col, r));
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; c.line(720 + Math.cos(a) * 110, 330 + Math.sin(a) * 110, 720 + Math.cos(a) * 150, 330 + Math.sin(a) * 150, '#ffcc4d', 6); }
+  [[220,140],[470,90],[880,160]].forEach(([x, y]) => { for (let k = 0; k < 9; k++) c.stamp(x + rr(-70, 70), y + rr(-18, 18), '#fff', rr(22, 34)); });
+  [['#7259a0', 0.006, 300, 40], ['#544585', 0.011, 360, 0]].forEach(([col, f, h, o]) => { for (let x = 0; x < 1032; x += 6) c.line(x, h + Math.sin(x * f + o) * 70 + Math.sin(x * f * 2.7) * 30, x, 520, col, 5); });
+  for (let l = 0; l < 3; l++) { const col = new T.Color('#59b34d').lerp(new T.Color('#267333'), l / 2).getStyle();
+    for (let x = 0; x < 1032; x += 7) c.line(x, 470 + l * 80 + Math.sin(x * 0.008 + l * 2) * 35, x, 770, col, 6); }
+  const river = []; for (let y = 470; y < 780; y += 20) river.push([420 + Math.sin(y * 0.02) * 60 + (y - 470) * 0.6, y]);
+  for (let k = 0; k < 4; k++) c.path(river, new T.Color('#5aa6f2').lerp(new T.Color('#fff'), k * 0.15).getStyle(), 18 - k * 4, 3);
+  [110, 190, 860, 950, 300].forEach(tx => { const ty = 600 + rr(-30, 40); c.line(tx, ty, tx, ty - 90, '#66401f', 8);
+    for (let k = 0; k < 10; k++) c.stamp(tx + rr(-40, 40), ty - 120 + rr(-45, 35), `hsl(130,55%,${30 + rnd() * 14}%)`, rr(18, 28)); });
+  for (let k = 0; k < 40; k++) c.stamp(rr(20, 1004), rr(640, 760), ['#f15bb5', '#fcbf49', '#fff', '#e63946'][k % 4], 6);
+  [[300,250],[360,220],[420,260]].forEach(([x, y]) => c.path([[x, y], [x + 18, y + 10], [x + 36, y]], '#262633', 3, 0));
+  const s = small;
+  for (let y = 0; y < 512; y += 14) { const pts = []; for (let x = -20; x < 560; x += 70) pts.push([x, y]); s.path(pts, new T.Color('#8cd9f2').lerp(new T.Color('#f2f2cc'), y / 512).getStyle(), 10, 3); }
+  s.path([[256,500],[250,420],[262,330],[256,260]], '#338c40', 9);
+  for (let i = 0; i < 10; i++) { const a = i * TAU / 10, x = 256 + Math.cos(a) * 80, y = 200 + Math.sin(a) * 80; s.line(256, 200, x, y, '#f15bb5', 30); s.stamp(x, y, '#f77fc8', 32); }
+  s.stamp(256, 200, '#fcbf49', 42);
+  for (let i = 0; i < 7; i++) { const pts = []; for (let k = 0; k <= 40; k++) { const a = Math.PI + k * Math.PI / 40; pts.push([704 + Math.cos(a) * (640 - i * 42), 900 + Math.sin(a) * (640 - i * 42)]); } mural.path(pts, `hsl(${i * 360 / 7},75%,60%)`, 22, 2); }
+  [[250,250,'#e63946',1],[1150,210,'#4cc9f0',.9],[980,520,'#fcbf49',.8],[420,560,'#9b5de5',.85],[700,300,'#90be6d',.6],[1280,600,'#f15bb5',.7],[110,560,'#f77f00',.7]].forEach(([x, y, col, p]) => mural.splat(x, y, col, p));
+  const sp = new Ribbon();
+  for (let i = 0; i < 220; i++) { const t = i / 219, a = t * TAU * 2.2; sp.add(V(1.3 + Math.cos(a) * 0.3, 0.7 + t * 1.3, -1.3 + Math.sin(a) * 0.3), V(0, 0.022, 0), `hsl(${t * 360},80%,60%)`); }
+  const s3 = new Ribbon();
+  for (let i = 0; i < 120; i++) { const t = i / 119, a = t * TAU * 1.5; s3.add(V(-1 + Math.cos(a) * 0.25, 1 + t * 0.8, -1.1 + Math.sin(a) * 0.25), V(0, 0.015, 0), new T.Color('#4cc9f0').lerp(new T.Color('#3a56d4'), t).getStyle()); }
+}
+demo();
+refresh();
+
+// ---------- laço
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view); resize();
+let lastT = performance.now();
+renderer.setAnimationLoop(t => {
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  if (st.rainbow) { st.hue += dt * 0.3; refresh(); }
+  if (renderer.xr.isPresenting) xrFrame(dt);
+  updateBalls(dt);
+  canvases.forEach(c => c.update());
+  renderer.render(scene, camera);
+});
+}
+</script>
