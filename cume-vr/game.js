@@ -31,7 +31,7 @@ const DIFFS = {
   dificil: { name: 'Difícil', spacing: [0.62, 0.90], drain: 0.058, grab: 0.12, crumble: 0.18, wet: 0.16, ck: 16 },
 };
 
-const settings = Object.assign({ loc: 'pao-de-acucar', diff: 'normal', free: false, snap: true, vignette: true },
+const settings = Object.assign({ loc: 'pao-de-acucar', diff: 'normal', free: false, snap: true, vignette: true, tool: 'piolet' },
   JSON.parse(localStorage.getItem('cume_settings') || '{}'));
 const saveSettings = () => localStorage.setItem('cume_settings', JSON.stringify(settings));
 
@@ -107,6 +107,15 @@ const sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
 scene.add(sun);
 scene.add(sun.target);
 
+const lightU = {
+  sunDir: { value: new THREE.Vector3(0.4, 0.6, 0.3).normalize() },
+  sunColor: { value: new THREE.Color(1.0, 0.93, 0.82).multiplyScalar(2.9) },
+  skyColor: { value: new THREE.Color(0.55, 0.68, 0.9).multiplyScalar(0.95) },
+  groundColor: { value: new THREE.Color(0.38, 0.32, 0.26).multiplyScalar(0.7) },
+  fogColor: { value: new THREE.Color(0xb4c6da) },
+  fogDensity: { value: 0.00005 },
+};
+
 const sky = new Sky();
 sky.scale.setScalar(45000);
 const skyU = sky.material.uniforms;
@@ -117,6 +126,7 @@ const sunDir = new THREE.Vector3(0.4, 0.6, 0.3).normalize();
 function setSun(dir) {
   sunDir.copy(dir).normalize();
   skyU.sunPosition.value.copy(sunDir);
+  lightU.sunDir.value.copy(sunDir);
   sun.position.copy(sunDir).multiplyScalar(1000);
   sun.target.position.set(0, 0, 0);
 }
@@ -194,6 +204,9 @@ function sfx(name) {
     case 'fall': noiseBurst(0.9, 'bandpass', 700, 0.35, 0.3); break;
     case 'click': tone(880, 0, 0.06, 0.15, 'square'); break;
     case 'jump': noiseBurst(0.1, 'bandpass', 600, 0.2); break;
+    case 'thunk': noiseBurst(0.09, 'lowpass', 380, 0.9); noiseBurst(0.05, 'bandpass', 2600, 0.35); tone(150, 0, 0.12, 0.3, 'triangle', 70); break;
+    case 'tink': tone(2400, 0, 0.09, 0.12, 'triangle', 1900); noiseBurst(0.03, 'highpass', 4000, 0.15); break;
+    case 'ice': noiseBurst(0.12, 'bandpass', 1400, 0.5, 1.2); noiseBurst(0.08, 'lowpass', 300, 0.6); break;
   }
 }
 
@@ -237,6 +250,175 @@ function makeTerrainMaterial(map, detailStrength) {
        diffuseColor.rgb *= mix(1.0, (0.42 + dtl * 0.95) * (0.72 + dtl2 * 0.56), detailStrength);`);
   };
   return m;
+}
+
+// ---------------------------------------------------------------------------
+// Texturas reais (Poly Haven, CC0) e modelo de pedra
+// ---------------------------------------------------------------------------
+const texLoader = new THREE.TextureLoader();
+function loadTex(url, srgb) {
+  return new Promise((res) => texLoader.load(url, (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    res(t);
+  }, undefined, () => res(null)));
+}
+const assets = {};
+const assetsReady = (async () => {
+  const [rock, rockN, snow, snowN, grass, grassN] = await Promise.all([
+    loadTex('assets/tex/rock_face_03_diff.jpg', true), loadTex('assets/tex/rock_face_03_nor_gl.jpg', false),
+    loadTex('assets/tex/snow_02_diff.jpg', true), loadTex('assets/tex/snow_02_nor_gl.jpg', false),
+    loadTex('assets/tex/grass_path_2_diff.jpg', true), loadTex('assets/tex/grass_path_2_nor_gl.jpg', false),
+  ]);
+  Object.assign(assets, { rock, rockN, snow, snowN, grass, grassN });
+  try {
+    // pedra real escaneada (Poly Haven), simplificada para 600 triângulos para rodar leve no Quest
+    const [js, rMap, rNor] = await Promise.all([
+      fetch('assets/rock_09/rock_09_low.json').then(r => r.json()),
+      loadTex('assets/rock_09/textures/rock_09_diff_1k.jpg', true), loadTex('assets/rock_09/textures/rock_09_nor_gl_1k.jpg', false),
+    ]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(js.P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(js.N, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(js.T, 2));
+    g.setIndex(js.I);
+    g.computeBoundingBox();
+    const bb = g.boundingBox, c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+    g.translate(-c.x, -c.y, -c.z);
+    const m = 1 / Math.max(sz.x, sz.y, sz.z);
+    g.scale(m, m, m);                       // cabe num cubo de 1 m
+    if (rMap && rNor) {
+      rMap.flipY = false; rNor.flipY = false;   // UVs no padrão glTF
+      assets.rockGeo = g; assets.rockMap = rMap; assets.rockMapN = rNor;
+    }
+  } catch (e) { console.warn('modelo de pedra não carregou', e); }
+  // fallback se algo falhar
+  const blank = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); blank.needsUpdate = true;
+  for (const k of ['rockN', 'snowN', 'grassN']) if (!assets[k]) assets[k] = blank;
+  for (const k of ['rock', 'snow', 'grass']) if (!assets[k]) assets[k] = rockDetail;
+})();
+
+
+const TERRAIN_VS = `
+  varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal;
+  void main() {
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }`;
+const TERRAIN_FS = `
+  uniform sampler2D macroMap, macroNormal;
+  uniform float useMacroNormal, hasMacroNormal;
+  uniform sampler2D rockMap, rockNor, snowMap, snowNor, grassMap, grassNor;
+  uniform vec3 sunDir, sunColor, skyColor, groundColor, fogColor;
+  uniform float fogDensity, refElev, snowLine, detailDist, granite;
+  varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal;
+  void main() {
+    vec3 macro = texture2D(macroMap, vUv).rgb;
+    vec3 N = normalize(vNormal);
+    vec3 Nm = hasMacroNormal > 0.5 ? normalize(texture2D(macroNormal, vUv).xyz * 2.0 - 1.0) : N;
+    if (useMacroNormal > 0.5) N = Nm;
+    float dist = length(vWorld - cameraPosition);
+    vec3 col = macro;
+    vec3 Nd = N;
+    float lum = dot(macro, vec3(0.299, 0.587, 0.114));
+    float flatness = smoothstep(0.55, 0.86, Nm.y) * smoothstep(0.3, 0.55, N.y);
+    float altSnow = smoothstep(snowLine - 80.0, snowLine + 120.0, vWorld.y + refElev);
+    float snowW = clamp(max(smoothstep(0.5, 0.72, lum), altSnow) * flatness, 0.0, 1.0);
+    float green = macro.g - max(macro.r, macro.b);
+    float grassW = clamp(smoothstep(0.55, 0.8, Nm.y) * smoothstep(0.3, 0.55, N.y) * smoothstep(-0.01, 0.05, green) * (1.0 - snowW), 0.0, 1.0);
+    float rockW = max(0.0, 1.0 - snowW - grassW);
+    // camada de rocha em escala grande: mantém fissuras e estratos visíveis de longe
+    {
+      vec3 w0 = pow(abs(N), vec3(3.0)); w0 /= (w0.x + w0.y + w0.z);
+      vec3 p0 = vWorld * 0.021;
+      float fr = dot(texture2D(rockMap, p0.zy).rgb * w0.x + texture2D(rockMap, p0.xz).rgb * w0.y + texture2D(rockMap, p0.xy).rgb * w0.z, vec3(0.333));
+      vec3 p1 = vWorld * 0.0047;
+      float fr2 = dot(texture2D(rockMap, p1.zy).rgb * w0.x + texture2D(rockMap, p1.xz).rgb * w0.y + texture2D(rockMap, p1.xy).rgb * w0.z, vec3(0.333));
+      float k = rockW * (1.0 - smoothstep(2500.0, 7000.0, dist));
+      col *= mix(1.0, clamp(0.35 + fr * 1.45, 0.5, 1.5) * clamp(0.55 + fr2 * 1.0, 0.7, 1.3), k * 0.85);
+    }
+#ifndef NO_DETAIL
+    float df = 1.0 - smoothstep(detailDist * 0.45, detailDist, dist);
+    if (df > 0.001) {
+      vec3 w = pow(abs(N), vec3(4.0)); w /= (w.x + w.y + w.z);
+      vec3 p = vWorld * 0.33;
+      vec3 rA = texture2D(rockMap, p.zy).rgb * w.x + texture2D(rockMap, p.xz).rgb * w.y + texture2D(rockMap, p.xy).rgb * w.z;
+      vec3 tX = texture2D(rockNor, p.zy).xyz * 2.0 - 1.0;
+      vec3 tY = texture2D(rockNor, p.xz).xyz * 2.0 - 1.0;
+      vec3 tZ = texture2D(rockNor, p.xy).xyz * 2.0 - 1.0;
+      tX = vec3(tX.xy + N.zy, abs(tX.z) * N.x);
+      tY = vec3(tY.xy + N.xz, abs(tY.z) * N.y);
+      tZ = vec3(tZ.xy + N.xy, abs(tZ.z) * N.z);
+      vec3 rN = normalize(tX.zyx * w.x + tY.xzy * w.y + tZ.xyz * w.z);
+      // tom da rocha vem do satélite, com textura real por cima
+      vec3 tint = mix(vec3(1.0), clamp(macro / max(lum, 0.05), 0.4, 1.8), 0.35);
+      vec3 rockC = rA * tint * (granite > 0.5 ? vec3(1.08, 1.06, 1.05) : vec3(1.0));
+      vec2 q = vWorld.xz * 0.22;
+      vec3 sA = texture2D(snowMap, q).rgb;
+      vec3 sn = texture2D(snowNor, q).xyz * 2.0 - 1.0;
+      vec3 sN = normalize(vec3(sn.x + N.x, abs(sn.z) * N.y, sn.y + N.z));
+      vec2 g2 = vWorld.xz * 0.3;
+      vec3 gA = texture2D(grassMap, g2).rgb * mix(vec3(1.0), clamp(macro / max(lum, 0.05), 0.4, 1.8), 0.5);
+      vec3 gn = texture2D(grassNor, g2).xyz * 2.0 - 1.0;
+      vec3 gN = normalize(vec3(gn.x + N.x, abs(gn.z) * N.y, gn.y + N.z));
+      vec3 det = rockC * rockW + sA * 1.05 * snowW + gA * grassW;
+      vec3 detN = normalize(rN * rockW + sN * snowW + gN * grassW + 1e-4);
+      col = mix(col, det, df);
+      Nd = normalize(mix(N, detN, df));
+    }
+#endif
+    float ndl = max(dot(Nd, sunDir), 0.0);
+    // sombra suave nas faces viradas contra o sol
+    float wrap = max(dot(N, sunDir) * 0.5 + 0.5, 0.0);
+    vec3 hemi = mix(groundColor, skyColor, Nd.y * 0.5 + 0.5);
+    vec3 lit = col * (sunColor * ndl * smoothstep(0.0, 0.25, wrap) + hemi);
+    float fogF = 1.0 - exp(-fogDensity * fogDensity * dist * dist);
+    lit = mix(lit, fogColor, fogF);
+    gl_FragColor = vec4(lit, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+function makeTerrainShader(macroMap, macroNormal, loc, refElev, opts = {}) {
+  const m = new THREE.ShaderMaterial({
+    vertexShader: TERRAIN_VS, fragmentShader: TERRAIN_FS,
+    defines: opts.noDetail ? { NO_DETAIL: '' } : {},
+    uniforms: {
+      macroMap: { value: macroMap }, macroNormal: { value: macroNormal },
+      useMacroNormal: { value: macroNormal && !opts.geomNormal ? 1 : 0 }, hasMacroNormal: { value: macroNormal ? 1 : 0 },
+      rockMap: { value: assets.rock }, rockNor: { value: assets.rockN },
+      snowMap: { value: assets.snow }, snowNor: { value: assets.snowN },
+      grassMap: { value: assets.grass }, grassNor: { value: assets.grassN },
+      refElev: { value: refElev }, snowLine: { value: loc.snow }, detailDist: { value: opts.detailDist || 420 },
+      granite: { value: loc.granite ? 1 : 0 },
+      ...lightU,
+    },
+  });
+  return m;
+}
+
+// mapa de normais a partir do relevo (detalhe de luz em cada pixel do terreno)
+function makeNormalTexture(H, G, mpp) {
+  const data = new Uint8Array(G * G * 4);
+  for (let y = 0; y < G; y++) {
+    const y0 = Math.max(0, y - 1), y1 = Math.min(G - 1, y + 1);
+    for (let x = 0; x < G; x++) {
+      const x0 = Math.max(0, x - 1), x1 = Math.min(G - 1, x + 1);
+      const dx = (H[y * G + x1] - H[y * G + x0]) / ((x1 - x0) * mpp);
+      const dz = (H[y1 * G + x] - H[y0 * G + x]) / ((y1 - y0) * mpp);
+      let nx = -dx, ny = 1, nz = -dz;
+      const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+      const i = ((G - 1 - y) * G + x) * 4;
+      data[i] = (nx * 0.5 + 0.5) * 255; data[i + 1] = (ny * 0.5 + 0.5) * 255; data[i + 2] = (nz * 0.5 + 0.5) * 255; data[i + 3] = 255;
+    }
+  }
+  const t = new THREE.DataTexture(data, G, G, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +584,7 @@ async function buildWorld(loc, diffKey, progress) {
   const tx0 = Math.floor(gpx / TS) - 2, ty0 = Math.floor(gpy / TS) - 2;
   let mpp = 40075016.686 * Math.cos(latR) / (n * TS);
 
+  await assetsReady;
   progress('Baixando relevo real…');
   let done = 0;
   let grid = await loadHeightGrid(z, tx0, ty0, N, () => progress(`Baixando relevo real… ${++done}/${N * N}`), loc.sea);
@@ -478,8 +661,8 @@ async function buildWorld(loc, diffKey, progress) {
 
   // região de detalhe (patch) em volta da via, alinhada à grade grossa
   const cellM = C * mpp;
-  const minX = Math.min(...pts.map(q => q.x), 0) - 30, maxX = Math.max(...pts.map(q => q.x), 0) + 30;
-  const minZ = Math.min(...pts.map(q => q.y), 0) - 30, maxZ = Math.max(...pts.map(q => q.y), 0) + 30;
+  const minX = Math.min(...pts.map(q => q.x), 0) - 45, maxX = Math.max(...pts.map(q => q.x), 0) + 45;
+  const minZ = Math.min(...pts.map(q => q.y), 0) - 45, maxZ = Math.max(...pts.map(q => q.y), 0) + 45;
   const toCi = (x) => (sx + x / mpp) / C, toCj = (z) => (sy + z / mpp) / C;
   const pi0 = Math.floor(toCi(minX)), pi1 = Math.ceil(toCi(maxX));
   const pj0 = Math.floor(toCj(minZ)), pj1 = Math.ceil(toCj(maxZ));
@@ -490,7 +673,7 @@ async function buildWorld(loc, diffKey, progress) {
     const m = Math.min(x - px0, px1 - x, z - pz0, pz1 - z);
     return m <= 0 ? 0 : smoothstep(0, blend, m);
   };
-  const rockNoise = (x, z) => (fbm(x * 0.3 + 11.3, z * 0.3 - 7.1, 3) - 0.5) * 1.0 + (vnoise(x * 1.15 + 3.3, z * 1.15) - 0.5) * 0.28;
+  const rockNoise = (x, z) => (fbm(x * 0.3 + 11.3, z * 0.3 - 7.1, 3) - 0.5) * 1.1 + (1 - Math.abs(vnoise(x * 0.9 + 3.3, z * 0.9) * 2 - 1)) * 0.45 + (vnoise(x * 2.2, z * 2.2 + 9) - 0.5) * 0.18;
   const groundH = (x, z) => {
     const hc = hCoarse(x, z);
     const w = patchW(x, z);
@@ -519,14 +702,15 @@ async function buildWorld(loc, diffKey, progress) {
     const x = (i * C - sx) * mpp, zz = (j * C - sy) * mpp;
     return [x, CV[j * CG + i], zz, (i * C + 0.5) / G, 1 - (j * C + 0.5) / G, x / 7, (zz - CV[j * CG + i] * 0.6) / 7];
   }, (i, j) => i >= pi0 && i < pi1 && j >= pj0 && j < pj1);
-  const terrainMat = makeTerrainMaterial(tex, 0.55);
+  const macroN = makeNormalTexture(H, G, mpp); disposables.push(macroN);
+  const terrainMat = makeTerrainShader(tex, macroN, loc, refElev);
   const terrain = new THREE.Mesh(terrainGeo, terrainMat);
   group.add(terrain);
   disposables.push(terrainGeo, terrainMat);
 
   // ---- patch detalhado da parede
   const pw = px1 - px0, pd = pz1 - pz0;
-  const res = Math.max(0.55, Math.max(pw, pd) / 240);
+  const res = Math.max(0.5, Math.max(pw, pd) / 300);
   const pc = Math.ceil(pw / res) + 1, pr = Math.ceil(pd / res) + 1;
   const patchGeo = buildGridGeometry(pc, pr, (i, j) => {
     const x = px0 + pw * i / (pc - 1), zz = pz0 + pd * j / (pr - 1);
@@ -534,7 +718,7 @@ async function buildWorld(loc, diffKey, progress) {
     const along = x * up2.x + zz * up2.y, across = x * side2.x + zz * side2.y;
     return [x, y, zz, (sx + x / mpp + 0.5) / G, 1 - (sy + zz / mpp + 0.5) / G, across / 2.6, (y + along) / 2.6];
   });
-  const patchMat = makeTerrainMaterial(tex, 1.0);
+  const patchMat = makeTerrainShader(tex, macroN, loc, refElev, { geomNormal: true });
   const patch = new THREE.Mesh(patchGeo, patchMat);
   group.add(patch);
   disposables.push(patchGeo, patchMat);
@@ -560,7 +744,8 @@ async function buildWorld(loc, diffKey, progress) {
         if (x > innerX0 && x < innerX1 && zz > innerZ0 && zz < innerZ1) y -= 80;
         return [x, y, zz, (p + 0.5) / G2, 1 - (q + 0.5) / G2, 0, 0];
       });
-      const outerMat = makeTerrainMaterial(tex2, 0.0);
+      const macroN2 = makeNormalTexture(H2, G2, mpp * 8); disposables.push(macroN2);
+      const outerMat = makeTerrainShader(tex2, macroN2, loc, refElev, { noDetail: true });
       group.add(new THREE.Mesh(outerGeo, outerMat));
       disposables.push(outerGeo, outerMat, tex2);
     }
@@ -589,7 +774,10 @@ async function buildWorld(loc, diffKey, progress) {
   const campEdge = clamp(0.9 / tanStart - 0.3, 0, 0.7);      // quanto o platô avança além do pé da parede
   const baseC = new THREE.Vector3(start.x - up2.x * (1.95 - campEdge), baseTop, start.y - up2.y * (1.95 - campEdge));
   const platforms = [];
-  const ledgeMat = new THREE.MeshLambertMaterial({ color: loc.granite ? 0x8d8a85 : 0x7f776d });
+  const slabMap = assets.rock.clone(); slabMap.repeat.set(3, 1); slabMap.needsUpdate = true;
+  const slabNor = assets.rockN.clone(); slabNor.repeat.set(3, 1); slabNor.needsUpdate = true;
+  disposables.push(slabMap, slabNor);
+  const ledgeMat = new THREE.MeshLambertMaterial({ map: slabMap, normalMap: slabNor, color: loc.granite ? 0xd8d4cf : 0xc8beb2 });
   disposables.push(ledgeMat);
   const makeRockSlab = (r, h) => {
     const g = new THREE.CylinderGeometry(r, r * 0.55, h, 14, 3);
@@ -635,11 +823,17 @@ async function buildWorld(loc, diffKey, progress) {
     g.computeVertexNormals();
     holdGeos.push(g); disposables.push(g);
   }
+  const hm = (color, emissive) => assets.rockGeo
+    ? new THREE.MeshLambertMaterial({ map: assets.rockMap, normalMap: assets.rockMapN, color, emissive })
+    : new THREE.MeshLambertMaterial({ color, emissive });
   const holdMats = {
-    normal: new THREE.MeshLambertMaterial({ color: 0xd9c9a6, emissive: 0x2a2012 }),
-    crumble: new THREE.MeshLambertMaterial({ color: 0xb4683a, emissive: 0x2a1006 }),
-    wet: new THREE.MeshPhongMaterial({ color: 0x6d9ec6, emissive: 0x0b1a28, shininess: 110, specular: 0xffffff }),
+    normal: hm(assets.rockGeo ? new THREE.Color(1.85, 1.8, 1.72) : 0xfff2dc, 0x1c160e),          // pedra com marcas de magnésio
+    crumble: hm(assets.rockGeo ? new THREE.Color(2.2, 1.15, 0.6) : 0xd8834e, 0x2a1006),
+    wet: assets.rockGeo
+      ? new THREE.MeshPhongMaterial({ map: assets.rockMap, normalMap: assets.rockMapN, color: new THREE.Color(1.1, 1.5, 2.0), emissive: 0x0b1a28, shininess: 120, specular: 0xffffff })
+      : new THREE.MeshPhongMaterial({ color: 0x6d9ec6, emissive: 0x0b1a28, shininess: 110, specular: 0xffffff }),
   };
+  if (assets.rockGeo) { holdGeos.length = 0; holdGeos.push(assets.rockGeo); }
   Object.values(holdMats).forEach(m => disposables.push(m));
 
   const holds = [];
@@ -651,7 +845,8 @@ async function buildWorld(loc, diffKey, progress) {
     mesh.rotateY(rnd() * Math.PI * 2);
     const pos = p.clone().addScaledVector(nrm, 0.02);
     mesh.position.copy(pos);
-    const s3 = 0.9 + rnd() * 0.35; mesh.scale.setScalar(s3);
+    const s3 = 0.9 + rnd() * 0.35;
+    if (assets.rockGeo) mesh.scale.set(0.17 * s3, 0.085 * s3, 0.13 * s3); else mesh.scale.setScalar(s3);
     group.add(mesh);
     const h = { mesh, pos: pos.clone().addScaledVector(nrm, 0.035), base: pos.clone(), normal: nrm, type, s, broken: false, crumbleT: 0, respawnT: 0, gripCount: 0 };
     holds.push(h);
@@ -793,10 +988,111 @@ async function buildWorld(loc, diffKey, progress) {
       const st = new THREE.Mesh(holdGeos[k % holdGeos.length], ledgeMat);
       const a = k * 2.4, r = 0.25 + (k % 3) * 0.12;
       st.position.set(Math.cos(a) * r, groundH(Math.cos(a) * r, Math.sin(a) * r) + 0.05 + (k > 5 ? 0.1 : 0), Math.sin(a) * r);
-      st.scale.setScalar(2.2 - k * 0.12);
+      st.scale.setScalar(assets.rockGeo ? 0.45 - k * 0.025 : 2.2 - k * 0.12);
       group.add(st);
     }
     group.userData.summitFlag = flag;
+  }
+
+  // ---- cenário: rochas soltas, árvores, nuvens e pássaros
+  progress('Montando o cenário…');
+  {
+    const srnd = mulberry32(12345 + Math.floor(loc.lon * 100));
+    // pedregulhos (modelo real de pedra)
+    if (assets.rockGeo) {
+      const bm = new THREE.MeshLambertMaterial({ map: assets.rockMap, normalMap: assets.rockMapN, color: loc.granite ? new THREE.Color(1.75, 1.72, 1.68) : new THREE.Color(1.6, 1.5, 1.38) });
+      const NB = 140;
+      const boulders = new THREE.InstancedMesh(assets.rockGeo, bm, NB);
+      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+      let k = 0;
+      for (let tries = 0; tries < 3000 && k < NB; tries++) {
+        const a = srnd() * Math.PI * 2, r = 4 + srnd() * 170;
+        const base = tries % 3 === 0 ? baseC : new THREE.Vector3(srnd() * start.x, 0, srnd() * start.y);
+        const x = base.x + Math.cos(a) * r, zz = base.z + Math.sin(a) * r;
+        if (Math.hypot(x - baseC.x, zz - baseC.z) < 3.5) continue;
+        const sl = slopeAt(x, zz);
+        if (sl > 38) continue;
+        if (loc.sea && groundH(x, zz) + refElev < 2) continue;
+        const size = 0.4 + Math.pow(srnd(), 3) * 3.2;
+        pos.set(x, groundH(x, zz) + size * 0.15, zz);
+        q.setFromEuler(new THREE.Euler(srnd() * 0.6, srnd() * 6.28, srnd() * 0.6));
+        sc.set(size * (0.8 + srnd() * 0.5), size * (0.5 + srnd() * 0.4), size * (0.8 + srnd() * 0.5));
+        boulders.setMatrixAt(k++, mtx.compose(pos, q, sc));
+      }
+      boulders.count = k;
+      group.add(boulders); disposables.push(bm);
+    }
+    // árvores: pinheiros nas montanhas frias, copas redondas na Mata Atlântica
+    const tropical = loc.sea;
+    const treeGeo = tropical ? new THREE.IcosahedronGeometry(1, 1) : new THREE.ConeGeometry(1, 1, 7);
+    if (!tropical) treeGeo.translate(0, 0.5, 0);
+    const trunkGeo = new THREE.CylinderGeometry(0.12, 0.16, 1, 5); trunkGeo.translate(0, 0.5, 0);
+    const treeMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a3626 });
+    const NT = 2600;
+    const trees = new THREE.InstancedMesh(treeGeo, treeMat, NT);
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, NT);
+    const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color();
+    let k = 0;
+    for (let tries = 0; tries < 30000 && k < NT; tries++) {
+      const r = 40 + Math.sqrt(srnd()) * 1700, a = srnd() * Math.PI * 2;
+      const x = Math.cos(a) * r + start.x * 0.5, zz = Math.sin(a) * r + start.y * 0.5;
+      const y = groundH(x, zz), e = y + refElev;
+      if (e > loc.tree - 40 * srnd() || (loc.sea && e < 15)) continue;
+      const nn = normalAt(x, zz);
+      if (nn.y < (tropical ? 0.72 : 0.8)) continue;
+      if (Math.hypot(x - baseC.x, zz - baseC.z) < 15) continue;
+      if (fbm(x * 0.004 + 3, zz * 0.004, 2) < (tropical ? 0.35 : 0.45)) continue;   // clareiras
+      const h = tropical ? 4 + srnd() * 5 : 9 + srnd() * 12;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), srnd() * 6.28);
+      if (tropical) { pos.set(x, y + h * 0.75, zz); sc.set(h * 0.6, h * 0.45, h * 0.6); }
+      else { pos.set(x, y + h * 0.15, zz); sc.set(h * 0.3, h * 0.88, h * 0.3); }
+      trees.setMatrixAt(k, mtx.compose(pos, q, sc));
+      col.setHSL(tropical ? 0.27 + srnd() * 0.06 : 0.33 + srnd() * 0.05, 0.45, 0.13 + srnd() * 0.08);
+      trees.setColorAt(k, col);
+      pos.set(x, y - 0.3, zz); sc.set(1, tropical ? h * 0.5 : h * 0.2, 1);
+      trunks.setMatrixAt(k, mtx.compose(pos, q, sc));
+      k++;
+    }
+    trees.count = k; trunks.count = k;
+    if (k) { group.add(trees); group.add(trunks); }
+    disposables.push(treeGeo, trunkGeo, treeMat, trunkMat);
+
+    // nuvens (mar de nuvens abaixo dos picos altos)
+    const cc = document.createElement('canvas'); cc.width = cc.height = 128;
+    const cx2 = cc.getContext('2d'); const img = cx2.createImageData(128, 128);
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const dx = (x - 64) / 64, dy = (y - 64) / 64, r = Math.hypot(dx, dy * 1.6);
+      const a = clamp((1 - r) * 1.6, 0, 1) * clamp(fbm(x / 22, y / 22, 4) * 1.8 - 0.35, 0, 1);
+      const i = (y * 128 + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = a * 255;
+    }
+    cx2.putImageData(img, 0, 0);
+    const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+    const cm = new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, opacity: 0.9, fog: true });
+    disposables.push(ct, cm);
+    const high = summitElev > 1500;
+    for (let c = 0; c < 70; c++) {
+      const sp = new THREE.Sprite(cm);
+      const a = srnd() * Math.PI * 2, r = (high ? 250 : 900) + srnd() * 7000;
+      const y = high ? baseTop - 120 - srnd() * 500 : summitY0 + 250 + srnd() * 600;
+      sp.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      const s = 250 + srnd() * 900; sp.scale.set(s * 1.6, s * 0.55, 1);
+      group.add(sp);
+    }
+
+    // pássaros planando em volta do cume
+    const birdGeo = new THREE.BufferGeometry();
+    birdGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.3, -1, 0.15, 0.1, 0, 0, 0.3,  0, 0, -0.3, 0, 0, 0.3, 1, 0.15, 0.1], 3));
+    birdGeo.computeVertexNormals();
+    const birdMat = new THREE.MeshBasicMaterial({ color: 0x1d1d1f, side: THREE.DoubleSide });
+    disposables.push(birdGeo, birdMat);
+    group.userData.birds = [];
+    for (let b = 0; b < 4; b++) {
+      const bird = new THREE.Mesh(birdGeo, birdMat);
+      bird.scale.setScalar(0.9);
+      bird.userData = { r: 25 + srnd() * 45, h: summitY0 + 8 + srnd() * 35, sp: 0.15 + srnd() * 0.1, ph: srnd() * 6.28 };
+      group.add(bird); group.userData.birds.push(bird);
+    }
   }
 
   // sol iluminando a face da via
@@ -867,12 +1163,51 @@ function setGloveCurl(glove, v) {
   glove.thumb.rotation.x = -v * 0.8;
 }
 
+// Piolet (machado de gelo técnico): o cabo sai do punho para cima e a lâmina aponta para a frente
+const AXE_TIP = new THREE.Vector3(0, 0.355, -0.205);
+function makeAxe(side) {
+  const g = new THREE.Group();
+  const steel = new THREE.MeshPhongMaterial({ color: 0x9aa3ad, specular: 0xffffff, shininess: 90 });
+  const dark = new THREE.MeshPhongMaterial({ color: 0x2b2f35, specular: 0x777777, shininess: 40 });
+  const shaftMat = new THREE.MeshPhongMaterial({ color: side === 'left' ? 0x1e6fd6 : 0xff7a1a, specular: 0xffffff, shininess: 70 });
+  const rubber = new THREE.MeshLambertMaterial({ color: 0x15171a });
+  const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
+  // cabo levemente curvo (dois segmentos)
+  add(new THREE.CylinderGeometry(0.0125, 0.0145, 0.46, 10), shaftMat, 0, 0.17, 0);
+  add(new THREE.CylinderGeometry(0.019, 0.017, 0.13, 10), rubber, 0, 0.0, 0);                   // empunhadura
+  add(new THREE.BoxGeometry(0.03, 0.03, 0.05), dark, 0, -0.075, 0.012);                          // apoio do dedo
+  add(new THREE.ConeGeometry(0.008, 0.04, 6), steel, 0, -0.11, 0.01, Math.PI);                   // ponta inferior
+  add(new THREE.BoxGeometry(0.03, 0.045, 0.05), dark, 0, 0.405, 0.0);                             // cabeça
+  // lâmina (pick) curvada para baixo, com dentes
+  // perfil no plano (−z, y): borda de cima curva até a ponta, borda de baixo com dentes
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.012, 0.432);
+  sh.bezierCurveTo(0.06, 0.435, 0.15, 0.405, 0.205, 0.355);
+  const teeth = [[0.18, 0.366], [0.17, 0.372], [0.155, 0.374], [0.145, 0.381], [0.13, 0.383], [0.12, 0.39], [0.1, 0.392]];
+  for (const [x, y] of teeth) sh.lineTo(x, y);
+  sh.bezierCurveTo(0.06, 0.4, 0.02, 0.395, -0.012, 0.392);
+  sh.lineTo(-0.012, 0.432);
+  const pickG = new THREE.ExtrudeGeometry(sh, { depth: 0.006, bevelEnabled: false, curveSegments: 10 });
+  pickG.rotateY(Math.PI / 2); pickG.translate(-0.003, 0, 0);
+  add(pickG, steel, 0, 0, 0);
+  // enxó (adze) para trás
+  const az = new THREE.Shape();
+  az.moveTo(0.01, 0.43); az.quadraticCurveTo(-0.05, 0.43, -0.085, 0.405); az.lineTo(-0.085, 0.398); az.quadraticCurveTo(-0.05, 0.415, 0.01, 0.412);
+  const azG = new THREE.ExtrudeGeometry(az, { depth: 0.036, bevelEnabled: false, curveSegments: 6 });
+  azG.rotateY(Math.PI / 2); azG.translate(-0.018, 0, 0);
+  add(azG, steel, 0, 0, 0);
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  return g;
+}
 const hands = ['left', 'right'].map((side, i) => ({
   side, i, glove: makeGlove(side), pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), grip: null,
   gripVal: 0, gripDown: false, prevGripDown: false, triggerVal: 0, btnA: false, prevA: false, btnB: false, prevB: false,
   stick: new THREE.Vector2(), gamepad: null, source: null, gripSpace: null, raySpace: null,
   stamina: 1, chalk: 1, warnT: 0, slipLock: false, dOffset: new THREE.Vector3(), tracked: false,
+  axe: makeAxe(side), local: new THREE.Vector3(), prevLocal: new THREE.Vector3(), swing: 0, tinkT: 0,
 }));
+const useAxe = () => settings.tool === 'piolet';
+const SWING_MIN = { facil: 0.8, normal: 1.3, dificil: 1.8 };
 const HAND_LOCAL = new THREE.Vector3(0, 0, -0.025);
 
 // Controles XR
@@ -891,9 +1226,10 @@ for (let i = 0; i < 2; i++) {
     h.source = src; h.gamepad = src.gamepad; h.gripSpace = gs; h.raySpace = rs; h.tracked = true;
     gs.add(h.glove.group);
     h.glove.group.position.set(0, 0, 0); h.glove.group.quaternion.identity(); h.glove.group.visible = true;
+    rs.add(h.axe); h.axe.position.set(0, -0.02, 0.03); h.axe.quaternion.identity();
   });
   gs.addEventListener('disconnected', () => {
-    for (const h of hands) if (h.gripSpace === gs) { h.tracked = false; h.gamepad = null; gs.remove(h.glove.group); }
+    for (const h of hands) if (h.gripSpace === gs) { h.tracked = false; h.gamepad = null; gs.remove(h.glove.group); h.raySpace?.remove(h.axe); }
   });
 }
 
@@ -973,13 +1309,15 @@ function drawMenu() {
   });
   p.text('Dificuldade', 50, 560, 28, '#9fb2c3');
   ['facil', 'normal', 'dificil'].forEach((d, k) => p.button('diff:' + d, DIFFS[d].name, 50 + k * 340, 585, 320, 78, settings.diff === d));
-  p.button('tog:free', 'Escalada livre: ' + (settings.free ? 'SIM' : 'NÃO'), 50, 685, 320, 78, settings.free);
-  p.button('tog:snap', settings.snap ? 'Giro: em passos' : 'Giro: suave', 390, 685, 320, 78, false);
-  p.button('tog:vig', 'Túnel: ' + (settings.vignette ? 'SIM' : 'NÃO'), 730, 685, 320, 78, settings.vignette);
+  p.button('tog:tool', useAxe() ? 'Piolets' : 'Mãos', 50, 685, 245, 78, useAxe(), 'ferramenta');
+  p.button('tog:free', 'Livre: ' + (settings.free ? 'SIM' : 'NÃO'), 315, 685, 245, 78, settings.free, 'qualquer rocha');
+  p.button('tog:snap', settings.snap ? 'Em passos' : 'Suave', 580, 685, 245, 78, false, 'giro');
+  p.button('tog:vig', 'Túnel: ' + (settings.vignette ? 'SIM' : 'NÃO'), 845, 685, 245, 78, settings.vignette, 'conforto');
   p.button('restart', 'Recomeçar', 50, 790, 320, 88);
   p.button('checkpoint', 'Último checkpoint', 390, 790, 320, 88);
   p.button('close', 'Fechar (Y)', 730, 790, 320, 88);
-  p.text('Grip/gatilho: agarrar • A/X: magnésio • B: pular • Analógicos: andar e girar', 550, 940, 25, '#9fb2c3', 'center', '500');
+  p.text(useAxe() ? 'Segure o grip e golpeie a parede para cravar o piolet • B: pular • Analógicos: andar e girar'
+    : 'Grip/gatilho: agarrar • A/X: magnésio • B: pular • Analógicos: andar e girar', 550, 940, 25, '#9fb2c3', 'center', '500');
   p.end();
 }
 function openMenu(mode = 'main') {
@@ -1000,6 +1338,7 @@ function menuAction(id) {
   if (id.startsWith('loc:')) { settings.loc = id.slice(4); saveSettings(); loadLocation(settings.loc); return; }
   if (id.startsWith('diff:')) { settings.diff = id.slice(5); saveSettings(); loadLocation(settings.loc); return; }
   if (id === 'tog:free') settings.free = !settings.free;
+  if (id === 'tog:tool') { settings.tool = useAxe() ? 'maos' : 'piolet'; for (const h of hands) releaseHand(h, true); }
   if (id === 'tog:snap') settings.snap = !settings.snap;
   if (id === 'tog:vig') settings.vignette = !settings.vignette;
   saveSettings(); syncHtmlOptions();
@@ -1150,6 +1489,7 @@ async function loadLocation(id) {
   scene.add(world.group);
   setSun(world.sunDir);
   scene.fog.density = loc.zoom >= 15 ? 0.00007 : loc.zoom === 14 ? 0.00005 : 0.000035;
+  lightU.fogDensity.value = scene.fog.density; lightU.fogColor.value.copy(scene.fog.color);
   resetRun();
   loading = false;
   if (menuOpen) closeMenu();
@@ -1262,14 +1602,52 @@ function tryGrab(h) {
       point = vr ? h.pos.clone() : new THREE.Vector3(h.pos.x, gy, h.pos.z).addScaledVector(n, 0.05);
     }
   }
+  if (!type && useAxe()) {
+    const r = axeContact(h, vr);
+    if (r) { type = 'axe'; point = r.point; }
+  }
   if (!type) return false;
   h.grip = { point, hold, type };
   if (hold) hold.gripCount++;
   if (!renderer.xr.isPresenting) h.dOffset.copy(point).sub(headPos(tmpV));
   if (!player.timerOn && !player.won) player.timerOn = true;
-  sfx('grab'); haptic(h, 0.55, 45);
-  if (h.chalk > 0.3) emit(point, 6, 0xffffff, 0.25, 0.3, 0.6);
+  if (type === 'axe') {
+    const snowy = point.y + world.refElev > world.loc.snow - 150;
+    sfx(snowy ? 'ice' : 'thunk'); haptic(h, 0.85, 60);
+    emit(point, 14, snowy ? 0xf4f8ff : 0x8a7d6c, 0.9, 2.5, 0.7, 1.2);
+  } else {
+    sfx('grab'); haptic(h, 0.55, 45);
+    if (h.chalk > 0.3) emit(point, 6, 0xffffff, 0.25, 0.3, 0.6);
+  }
   return true;
+}
+
+// O piolet crava se a ponta bater na rocha/gelo com velocidade suficiente
+function axeContact(h, vr) {
+  if (vr) {
+    const gy = world.groundH(h.pos.x, h.pos.z);
+    const n = world.normalAt(h.pos.x, h.pos.z, tmpV3);
+    const dist = (h.pos.y - gy) * n.y;
+    if (dist > 0.025 || dist < -0.35 || n.y > 0.94) return null;
+    if (h.swing < SWING_MIN[world.diffKey]) {
+      if (h.tinkT <= 0) { sfx('tink'); haptic(h, 0.25, 25); h.tinkT = 0.35; }
+      return null;
+    }
+    return { point: h.pos.clone().addScaledVector(n, -dist - 0.015) };
+  }
+  // PC: raio da mira até 1,3 m
+  const head = headPos(new THREE.Vector3());
+  const fwd = camera.getWorldDirection(new THREE.Vector3());
+  const q = new THREE.Vector3();
+  for (let t = 0.15; t <= 1.3; t += 0.02) {
+    q.copy(head).addScaledVector(fwd, t);
+    if (q.y <= world.groundH(q.x, q.z)) {
+      const n = world.normalAt(q.x, q.z, tmpV3);
+      if (n.y > 0.94) return null;
+      return { point: q.clone().addScaledVector(n, -0.01) };
+    }
+  }
+  return null;
 }
 
 function releaseHand(h, silent = false) {
@@ -1346,13 +1724,14 @@ function computeHandPositions() {
   for (const h of hands) {
     h.prevPos.copy(h.pos);
     if (vr) {
-      if (h.gripSpace && h.tracked) h.pos.copy(HAND_LOCAL).applyMatrix4(h.gripSpace.matrixWorld);
+      if (useAxe() && h.raySpace && h.tracked) { h.axe.updateMatrixWorld(true); h.pos.copy(AXE_TIP).applyMatrix4(h.axe.matrixWorld); }
+      else if (h.gripSpace && h.tracked) h.pos.copy(HAND_LOCAL).applyMatrix4(h.gripSpace.matrixWorld);
     } else {
       if (h.grip) h.pos.copy(head).add(h.dOffset);
       else {
         const fwd = camera.getWorldDirection(tmpV2);
         const right = tmpV3.set(-fwd.z, 0, fwd.x).normalize();
-        h.pos.copy(head).addScaledVector(fwd, 0.55).addScaledVector(right, h.side === 'left' ? -0.17 : 0.17).y -= 0.05;
+        h.pos.copy(head).addScaledVector(fwd, 0.55).addScaledVector(right, (h.side === 'left' ? -1 : 1) * (useAxe() ? 0.3 : 0.17)).y -= 0.05;
       }
     }
   }
@@ -1361,6 +1740,12 @@ function computeHandPositions() {
 function updateGame(dt) {
   const vr = renderer.xr.isPresenting;
   computeHandPositions();
+  for (const h of hands) {
+    h.prevLocal.copy(h.local); h.local.copy(h.pos); rig.worldToLocal(h.local);
+    const sp = dt > 0 ? h.local.distanceTo(h.prevLocal) / dt : 0;
+    h.swing = Math.max(sp < 12 ? sp : 0, h.swing * Math.exp(-dt * 10));
+    h.tinkT -= dt;
+  }
 
   // menu (Y) e magnésio (A/X)
   if (vr && hands[0].btnB && !hands[0].prevB) { openMenu('main'); return; }
@@ -1427,7 +1812,7 @@ function updateGame(dt) {
   const nGrip = hands.filter(h => h.grip).length;
   for (const h of hands) {
     if (h.grip) {
-      const tm = { normal: 1, crumble: 1, wet: 2.3, rock: 1.5, ledge: 0.25 }[h.grip.type] || 1;
+      const tm = { normal: 1, crumble: 1, wet: 2.3, rock: 1.5, ledge: 0.25, axe: 0.9 }[h.grip.type] || 1;
       const mult = (nGrip === 1 ? 2.0 : 1.0) * tm * (h.chalk < 0.25 ? 1.5 : 1);
       h.stamina -= world.diff.drain * mult * dt;
       h.chalk = Math.max(0, h.chalk - 0.016 * dt);
@@ -1663,7 +2048,8 @@ function updateVisuals(dt) {
     const u = h.glove.ring.material.uniforms;
     u.value.value = h.stamina;
     u.color.value.setHSL(0.33 * h.stamina, 0.75, 0.5);
-    h.glove.chalkPatch.visible = h.chalk > 0.25;
+    h.glove.chalkPatch.visible = h.chalk > 0.25 && !useAxe();
+    h.axe.visible = useAxe() && (renderer.xr.isPresenting || desk.active);
     h.glove.inner.rotation.z = renderer.xr.isPresenting ? (h.side === 'left' ? Math.PI / 2 : -Math.PI / 2) : 0;
     h.glove.inner.rotation.x = renderer.xr.isPresenting ? 0 : 0.35;
     if (!renderer.xr.isPresenting) {
@@ -1671,10 +2057,22 @@ function updateVisuals(dt) {
       h.glove.group.position.copy(h.pos);
       h.glove.group.quaternion.copy(camera.getWorldQuaternion(tmpQ));
       h.glove.group.visible = desk.active;
+      if (useAxe()) {
+        if (h.axe.parent !== scene) scene.add(h.axe);
+        h.axe.quaternion.copy(h.glove.group.quaternion).multiply(tmpQ2.setFromEuler(tmpE.set(-0.15, h.side === 'left' ? -0.75 : 0.75, h.side === 'left' ? 0.2 : -0.2)));
+        h.axe.position.copy(h.pos).sub(tmpV4.copy(AXE_TIP).applyQuaternion(h.axe.quaternion));
+        h.glove.group.position.copy(h.axe.position);
+      }
     } else if (h.gripSpace && h.glove.group.parent !== h.gripSpace) { h.gripSpace.add(h.glove.group); h.glove.group.position.set(0, 0, 0); h.glove.group.quaternion.identity(); h.glove.group.visible = true; }
   }
   if (world) {
     for (const c of world.crystals) if (!c.got) { c.mesh.rotation.y += dt * 2; c.mesh.position.y = c.pos.y + Math.sin(elapsed * 2 + c.pos.x) * 0.02; }
+    for (const b of world.group.userData.birds || []) {
+      const u = b.userData, a = elapsed * u.sp + u.ph;
+      b.position.set(Math.cos(a) * u.r, u.h + Math.sin(a * 2.3) * 3, Math.sin(a) * u.r);
+      b.rotation.set(0, -a, Math.sin(elapsed * 1.3 + u.ph) * 0.25);
+      b.scale.y = 0.9 + Math.sin(elapsed * 7 + u.ph) * 0.6;
+    }
     const f = world.group.userData.summitFlag;
     if (f) f.rotation.y = Math.sin(elapsed * 1.7) * 0.25;
     if (audio.windGain) {
@@ -1701,7 +2099,7 @@ function updateVisuals(dt) {
   if (watchT <= 0) { watchT = 0.25; drawWatch(); updateHud(); }
   updateParticles(dt);
 }
-const tmpQ = new THREE.Quaternion();
+const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpV4 = new THREE.Vector3();
 
 function updateHud() {
   if (!desk.active || !world || renderer.xr.isPresenting) { hudEl.style.display = 'none'; return; }
@@ -1782,10 +2180,14 @@ function syncHtmlOptions() {
   document.getElementById('optSnap').classList.toggle('on', settings.snap);
   document.getElementById('optSnap').textContent = settings.snap ? 'Giro em passos (snap)' : 'Giro suave';
   document.getElementById('optVig').classList.toggle('on', settings.vignette);
+  const ot = document.getElementById('optTool');
+  ot.classList.toggle('on', useAxe());
+  ot.textContent = useAxe() ? 'Piolets (golpeie a parede para cravar)' : 'Mãos nuas (só agarras)';
 }
 document.querySelectorAll('#diff button').forEach(b => b.onclick = () => { settings.diff = b.dataset.d; saveSettings(); syncHtmlOptions(); renderHtmlLocs(); loadLocation(settings.loc); });
 document.getElementById('optFree').onclick = () => { settings.free = !settings.free; saveSettings(); syncHtmlOptions(); };
 document.getElementById('optSnap').onclick = () => { settings.snap = !settings.snap; saveSettings(); syncHtmlOptions(); };
+document.getElementById('optTool').onclick = () => { settings.tool = useAxe() ? 'maos' : 'piolet'; saveSettings(); syncHtmlOptions(); };
 document.getElementById('optVig').onclick = () => { settings.vignette = !settings.vignette; saveSettings(); syncHtmlOptions(); };
 
 btnPC.onclick = () => {
@@ -1840,7 +2242,7 @@ btnVR.onclick = enterVR;
 // API de depuração (usada nos testes automáticos)
 window.__cume = {
   get world() { return world; }, player, hands, rig, camera, desk, settings, LOCATIONS, renderer, scene,
-  loadLocation, setPlayerAt, tryGrab, releaseHand, respawn, menuAction, openMenu, drawMenu,
+  loadLocation, setPlayerAt, tryGrab, releaseHand, respawn, menuAction, openMenu, drawMenu, axeContact,
   stepSim(dt) { readInputs(); updateTurn(dt); if (fade.target === 0 && fade.a === 0) updateGame(dt); else computeHandPositions(); updateVisuals(dt); },
   get menuOpen() { return menuOpen; },
   pause(v) { simPaused = v; },

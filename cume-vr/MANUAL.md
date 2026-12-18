@@ -69,9 +69,27 @@ no branch `claude/blissful-cori-1r5j58`.
 
 ## 3. Controles (Quest 3)
 
+### Piolets (padrão)
+
+Você começa com **dois piolets** (machados de gelo de escalada técnica), um em cada mão.
+
 | Ação | Como |
 |---|---|
-| Agarrar a pedra | **Grip** (botão lateral) ou **gatilho** – segure para ficar pendurado |
+| Cravar o piolet | Segure o **grip** e **golpeie a parede com a ponta** (movimento de martelada, de cima para baixo). Ouviu um *tóc* surdo, sentiu a vibração e voaram lascas? Cravou. |
+| Golpe fraco | Se encostar devagar, faz *tim* e não crava: bata com mais força |
+| Subir | Com o piolet cravado, **puxe a mão para baixo**: o corpo sobe |
+| Tirar o piolet | Solte o grip |
+| Pedras marcadas e bordas de platô | Dá para enganchar a ponta do piolet nelas sem golpear |
+
+Funciona em qualquer rocha, gelo ou neve com mais de ~20° de inclinação, então você escolhe a
+própria via. A força do golpe muda com a dificuldade (Fácil: leve · Normal: médio · Difícil: forte).
+Prefere escalar com as mãos? No menu (**Y**), troque **Ferramenta: Piolets → Mãos**.
+
+### Comandos gerais
+
+| Ação | Como |
+|---|---|
+| Agarrar a pedra (modo Mãos) | **Grip** (botão lateral) ou **gatilho** – segure para ficar pendurado |
 | Subir | Agarrado, **puxe a mão para baixo**: o corpo vai para cima |
 | Salto (lunge) | Puxe rápido para baixo e **solte as duas mãos**: você é lançado e pode pegar outra pedra no ar |
 | Andar | **Analógico esquerdo** (no chão, platôs e trechos pouco inclinados) |
@@ -85,7 +103,8 @@ no branch `claude/blissful-cori-1r5j58`.
 
 - **Anel colorido nas costas de cada luva**: energia daquela mão. Verde = cheia, vermelho = acabando.
   Quando está quase no fim, o controle vibra.
-- **Mancha branca na palma**: magnésio. Se sumir, a mão cansa mais rápido.
+- **Piolets** azul (esquerda) e laranja (direita) no modo Piolets.
+- **Mancha branca na palma** (modo Mãos): magnésio. Se sumir, a mão cansa mais rápido.
 - **Relógio no pulso esquerdo**: montanha, altitude real, quantos metros faltam, tempo e cristais.
 
 ---
@@ -149,6 +168,7 @@ Abra o mesmo endereço no Chrome/Edge do PC e clique em **Jogar no PC (teste)**.
 
 - Mouse: olhar (clique na tela para travar o mouse) · **Esc** volta ao menu
 - **Botão esquerdo / direito do mouse** (ou **Q / E**): mão esquerda / direita agarra a pedra na mira
+  ou crava o piolet na parede da mira (até ~1,3 m)
 - **W A S D**: andar; agarrado, puxa o corpo pela parede
 - **Espaço**: pular / lunge · **C**: magnésio · **R**: voltar ao checkpoint
 
@@ -163,3 +183,5 @@ Para rodar no próprio PC: na pasta `cume-vr`, rode `python3 -m http.server 8000
 - Satélite: Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH
   (Contains modified Copernicus Sentinel data), licença CC BY-NC-SA 4.0 (uso não comercial).
 - Motor 3D: three.js (licença MIT, em `lib/`).
+- Texturas de rocha, neve e grama e o modelo 3D de pedra: Poly Haven (https://polyhaven.com), licença CC0.
+  O modelo de pedra foi simplificado para rodar leve no Quest.
