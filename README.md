@@ -1,3 +1,6 @@
+> **Novo: [Cume VR](cume-vr/) – escalada em montanhas reais para Meta Quest 3.**
+> Veja o manual em [`cume-vr/MANUAL.md`](cume-vr/MANUAL.md).
+
 # Pintura VR 🎨
 
 Jogo de pintura em realidade virtual para **Meta Quest 2**, feito em **Godot 4.3**.

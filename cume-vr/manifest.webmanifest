@@ -1,0 +1,9 @@
+{
+  "name": "Cume VR – Escalada em montanhas reais",
+  "short_name": "Cume VR",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f1a24",
+  "theme_color": "#14202b",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

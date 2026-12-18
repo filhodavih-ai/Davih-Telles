@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Cume VR – Escalada em montanhas reais</title>
+<meta name="theme-color" content="#14202b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { --bg:#0f1a24; --card:#182836; --line:#2b4256; --txt:#e9eef3; --mut:#9fb2c3; --acc:#ff8a3d; --ok:#55d17a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#000; color:var(--txt); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; }
+  canvas { display:block; }
+  #menu { position:fixed; inset:0; overflow:auto; background:linear-gradient(180deg, rgba(10,18,26,.92), rgba(10,18,26,.97)); padding:28px 20px 40px; z-index:10; }
+  #menu.hidden { display:none; }
+  .wrap { max-width:1060px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:44px; letter-spacing:.5px; }
+  h1 span { color:var(--acc); }
+  .sub { color:var(--mut); margin:0 0 22px; font-size:17px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:1.5px; color:var(--mut); margin:26px 0 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; }
+  .loc { background:var(--card); border:2px solid var(--line); border-radius:14px; padding:14px 16px; cursor:pointer; transition:.15s; }
+  .loc:hover { border-color:#4b6c88; }
+  .loc.sel { border-color:var(--acc); background:#22303d; }
+  .loc b { display:block; font-size:19px; }
+  .loc .r { color:var(--acc); font-size:13px; margin:2px 0 6px; }
+  .loc .d { color:var(--mut); font-size:13.5px; line-height:1.35; }
+  .loc .best { color:var(--ok); font-size:12.5px; margin-top:6px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .seg button, .tog { background:var(--card); color:var(--txt); border:2px solid var(--line); border-radius:10px; padding:10px 16px; font-size:15px; cursor:pointer; }
+  .seg button.on, .tog.on { border-color:var(--acc); background:#2c2a26; }
+  .big { font-size:20px; font-weight:700; padding:16px 28px; border-radius:14px; border:0; cursor:pointer; }
+  #btnVR { background:var(--acc); color:#1b1006; }
+  #btnVR:disabled { background:#555; color:#999; cursor:not-allowed; }
+  #btnPC { background:#2f4a62; color:#fff; }
+  #status { color:var(--mut); margin-top:12px; min-height:22px; }
+  .help { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr)); gap:6px 24px; color:#cfd9e2; font-size:14.5px; }
+  .help div b { color:#fff; }
+  .credits { color:#6f8497; font-size:12px; margin-top:28px; line-height:1.5; }
+  #hud { position:fixed; left:12px; top:12px; z-index:5; font-size:14px; background:rgba(0,0,0,.45); padding:8px 12px; border-radius:10px; display:none; white-space:pre; font-family:ui-monospace, monospace; }
+  #cross { position:fixed; left:50%; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:rgba(255,255,255,.8); z-index:5; display:none; }
+  #toast { position:fixed; left:50%; top:20%; transform:translateX(-50%); background:rgba(0,0,0,.6); padding:12px 22px; border-radius:12px; font-size:22px; z-index:6; display:none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="menu">
+  <div class="wrap">
+    <h1>Cume <span>VR</span></h1>
+    <p class="sub">Escalada em realidade virtual em montanhas reais — relevo de verdade, baixado de dados de elevação de satélite.</p>
+
+    <h2>1. Escolha a montanha</h2>
+    <div class="grid" id="locs"></div>
+
+    <h2>2. Dificuldade</h2>
+    <div class="row seg" id="diff">
+      <button data-d="facil">Fácil</button>
+      <button data-d="normal" class="on">Normal</button>
+      <button data-d="dificil">Difícil</button>
+    </div>
+
+    <h2>3. Opções</h2>
+    <div class="row">
+      <button class="tog" id="optFree">Escalada livre (agarrar qualquer rocha)</button>
+      <button class="tog on" id="optSnap">Giro em passos (snap)</button>
+      <button class="tog on" id="optVig">Túnel de conforto ao andar</button>
+    </div>
+
+    <h2>4. Jogar</h2>
+    <div class="row">
+      <button class="big" id="btnVR" disabled>Entrar no VR</button>
+      <button class="big" id="btnPC">Jogar no PC (teste)</button>
+    </div>
+    <div id="status">Carregando…</div>
+
+    <h2>Controles no Quest 3</h2>
+    <div class="help">
+      <div><b>Grip ou gatilho</b> – agarrar a pedra (segure para ficar pendurado)</div>
+      <div><b>Puxe a mão para baixo</b> – o corpo sobe</div>
+      <div><b>Solte as duas mãos puxando rápido</b> – salto (lunge)</div>
+      <div><b>Analógico esquerdo</b> – andar no chão</div>
+      <div><b>Analógico direito</b> – girar</div>
+      <div><b>A / X</b> – passar magnésio na mão (mão solta)</div>
+      <div><b>B</b> – pular quando estiver no chão</div>
+      <div><b>Y</b> – abrir / fechar o menu</div>
+      <div><b>Relógio no pulso esquerdo</b> – altitude, tempo, cristais</div>
+      <div><b>Anel nas luvas</b> – energia de cada mão</div>
+    </div>
+    <h2>Controles no PC (para testar)</h2>
+    <div class="help">
+      <div><b>Mouse</b> – olhar (clique na tela para travar o mouse)</div>
+      <div><b>Botão esquerdo / direito</b> – mão esquerda / direita agarra (segure)</div>
+      <div><b>W A S D</b> – andar; agarrado, puxa o corpo</div>
+      <div><b>Espaço</b> – pular / lunge &nbsp; <b>C</b> – magnésio &nbsp; <b>Esc</b> – menu</div>
+    </div>
+    <div class="credits">
+      Relevo: AWS Terrain Tiles / Mapzen (SRTM, GMTED, USGS 3DEP, EU-DEM, ETOPO1 e outros).
+      Imagem de satélite: Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2023), licença CC BY-NC-SA 4.0.
+      Se o satélite não carregar, o jogo pinta o terreno sozinho. Precisa de internet.
+    </div>
+  </div>
+</div>
+<div id="hud"></div>
+<div id="cross"></div>
+<div id="toast"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
