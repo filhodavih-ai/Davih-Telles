@@ -42,6 +42,16 @@ do Guardian.
 4. **Anéis** (roxo) – argolas e prismas.
 5. **Movimento** (rosa) – barras girando e blocos que deslizam.
 
+## Arquivo para baixar
+
+O jogo inteiro também existe como **um único arquivo HTML**: `subida.html` (jogo + three.js embutidos).
+
+- Baixar: https://github.com/filhodavih-ai/Davih-Telles/raw/claude/vr-game-development-8j8e05/subida-vr/subida.html
+  (ou pelo link "Baixar o jogo" na tela inicial).
+- No PC, basta abrir o arquivo no Chrome/Edge (dá para jogar o modo PC).
+- No Quest, o modo VR precisa de **https**, por isso use o endereço do site; o arquivo serve
+  para guardar uma cópia ou hospedar em outro lugar (Netlify Drop, GitHub Pages etc.).
+
 ## Testar no computador
 
 Abra o mesmo endereço no Chrome/Edge e clique em **Jogar no PC (teste)**.
