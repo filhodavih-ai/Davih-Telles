@@ -118,7 +118,7 @@ function addShape(type, P, pos, quat, color, opts = {}) {
   scene.add(mesh);
   mesh.updateMatrixWorld(true);
   const sh = { type, P, mesh, inv: mesh.matrixWorld.clone().invert(), br: boundR(type, P),
-    grab: opts.grab !== false, solid: opts.solid !== false, slip: !!opts.slip, press: opts.press || null };
+    grab: opts.grab !== false, solid: opts.solid !== false, floor: !!opts.floor, slip: !!opts.slip, press: opts.press || null };
   shapes.push(sh);
   return sh;
 }
@@ -265,7 +265,7 @@ function rampTexture() {
 }
 const rTex = rampTexture(); rTex.repeat.set(W / 2, L / 2);
 addShape('box', { x: W / 2, y: 0.5, z: L / 2 }, S(L / 2, 0, -0.5), rampQ.clone(), 0xffffff,
-  { mat: new THREE.MeshLambertMaterial({ map: rTex }), grab: false, slip: true, shadow: false });
+  { mat: new THREE.MeshLambertMaterial({ map: rTex }), grab: false, slip: true, shadow: false, floor: true });
 // faixas coloridas no começo de cada seção
 for (const { s, sec } of sectionStarts) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(W, 0.14), new THREE.MeshLambertMaterial({ color: sec.colors[0] }));
@@ -278,10 +278,10 @@ for (const sx of [-1, 1]) addShape('box', { x: 0.08, y: 0.12, z: L / 2 }, S(L / 
 // plataforma de saída
 const START = new V3(0, 0, 0.75);
 addShape('box', { x: W / 2 + 1, y: 0.5, z: 2.6 }, new V3(0, -0.5, 2.6), new THREE.Quaternion(), 0xffffff,
-  { mat: new THREE.MeshLambertMaterial({ color: 0xf6f7fb }), grab: false, shadow: false });
+  { mat: new THREE.MeshLambertMaterial({ color: 0xf6f7fb }), grab: false, shadow: false, floor: true });
 // plataforma do topo
 addShape('box', { x: W / 2 + 1, y: 0.6, z: 3.2 }, new V3(0, TOP_Y - 0.6, TOP_Z - 3.2 + 0.02), new THREE.Quaternion(), 0xffffff,
-  { mat: new THREE.MeshLambertMaterial({ color: 0xfff3c4 }), shadow: false });
+  { mat: new THREE.MeshLambertMaterial({ color: 0xfff3c4 }), shadow: false, floor: true });
 
 // barra de chegada na beirada do topo (agarre e solte para subir)
 addShape('cyl', { r: 0.06, h: W / 2 - 0.2 }, new V3(0, TOP_Y + 0.3, TOP_Z - 0.25), new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), Math.PI / 2), 0xffd23f);
@@ -341,8 +341,8 @@ function drawStartBoard() {
   boardText(startBoard, [
     ['SUBIDA', 110, '#ffb547'],
     ['Suba a rampa só com as mãos', 44],
-    ['Grip perto de uma forma: agarra. Puxe para subir.', 36, '#cfe3ff'],
-    ['Solte puxando rápido para dar impulso.', 36, '#cfe3ff'],
+    ['Encoste a garra numa forma: ela engancha sozinha.', 36, '#cfe3ff'],
+    ['Puxe para subir. Puxão para trás: solta.', 36, '#cfe3ff'],
     ['Aperte o BOTÃO VERMELHO no topo.', 36, '#ff8080'],
     ['Segure B ou Y para recomeçar', 32, '#9fb2c3'],
     [`Melhor tempo: ${best ? fmt(best) : '--:--'}`, 52, '#6ee69a'],
@@ -535,6 +535,28 @@ function tryGrab(h) {
   grabShape(h, hit.sh, hit.p);
   return true;
 }
+// VR: a garra engancha sozinha ao encostar numa forma, sem botão.
+// Solta quando você dá um puxão para fora da forma, quando a outra garra está presa e você
+// leva esta mão para longe (para alcançar a próxima forma), ou apertando o grip/gatilho.
+function autoHook(h, dt) {
+  // velocidade da mão em relação ao corpo
+  const lp = rig.worldToLocal(tmp3.copy(h.pos));
+  if (h.velReset || !h.prevLocal) { h.prevLocal = lp.clone(); h.velReset = false; h.vel = new V3(); }
+  const raw = lp.clone().sub(h.prevLocal).divideScalar(Math.max(dt, 1e-3)).applyQuaternion(rig.quaternion);
+  h.vel.lerp(raw, 0.5); h.prevLocal.copy(lp);
+  if (h.grip) {
+    const anchor = tmp.copy(h.grip.local).applyMatrix4(h.grip.sh.mesh.matrixWorld);
+    const n = normalOf(h.grip.sh, anchor, tmp2);
+    const out = h.vel.dot(n);
+    const others = hands.filter(o => o !== h && o.grip).length;
+    if ((h.gripDown && !h.prevDown) || out > 1.8 || (others && h.residual > 0.2)) unhook(h);
+    return;
+  }
+  const r = sceneSDF(h.pos, 0.4, (sh) => sh.grab);
+  if (h.lock) { if (!r.sh || r.d > 0.1) h.lock = false; return; }
+  if (r.sh && r.d < 0.03) grabShape(h, r.sh, h.pos);
+}
+function unhook(h) { release(h); h.lock = true; h.residual = 0; pulse(h, 0.25, 20); }
 function release(h) {
   if (!h.grip) return;
   const was = h.grip;
@@ -544,7 +566,7 @@ function release(h) {
     const gp = new V3().copy(was.local).applyMatrix4(was.sh.mesh.matrixWorld);
     const n = normalOf(was.sh, gp.clone().addScaledVector(new V3(0, 1, 0), 0.01));
     const head = headPos(new V3());
-    if (was.sh.solid && n.y > 0.75 && gp.y < head.y - 0.15 && gp.y > rig.position.y - 0.3 && gp.distanceTo(head) < 2.0) {
+    if (!renderer.xr.isPresenting && was.sh.solid && n.y > 0.75 && gp.y < head.y - 0.15 && gp.y > rig.position.y - 0.3 && gp.distanceTo(head) < 2.0) {
       const fwd = new V3(gp.x - head.x, 0, gp.z - head.z);
       if (fwd.lengthSq() < 1e-4) camera.getWorldDirection(fwd).setY(0);
       fwd.normalize();
@@ -582,6 +604,7 @@ function resetRun() {
   drawTopBoard();
 }
 function placePlayer(pos, yaw) {
+  for (const h of hands) { h.velReset = true; h.lock = true; }
   rig.rotation.set(0, yaw, 0);
   rig.position.copy(pos);
   if (renderer.xr.isPresenting) {   // vira o jogador para a rampa e centraliza a cabeça no ponto de saída
@@ -616,6 +639,7 @@ function physics(dt) {
       d.add(target.sub(h.pos));
     }
     d.divideScalar(gripping.length).clampLength(0, 0.4);
+    for (const h of gripping) h.residual = tmp.copy(h.grip.local).applyMatrix4(h.grip.sh.mesh.matrixWorld).sub(h.pos).sub(d).length();
     rig.position.add(d);
     for (const h of hands) { h.pos.add(d); h.hand.add(d); }
     player.vel.lerp(tmp2.copy(d).divideScalar(dt), 0.4);
@@ -650,36 +674,35 @@ function physics(dt) {
   player.wasGrounded = player.grounded;
 }
 
+// Sem corpo: só os pés encostam. No chão (rampa e plataformas) sempre; nas formas só quando
+// você não está enganchado e mal encostou nelas (para poder ficar em pé em cima).
+const FOOT_R = 0.1;
 function collide() {
   player.grounded = false;
-  const p = new V3(), n = new V3();
-  for (let it = 0; it < 4; it++) {
+  const hooked = hands.some(h => h.grip);
+  const p = new V3(), n = new V3(), q = new V3();
+  for (let it = 0; it < 3; it++) {
     rig.updateMatrixWorld(true);
     const head = headPos(tmp);
-    const footY = rig.position.y + BODY_R;
-    const topY = Math.max(head.y - 0.08, footY);
-    let moved = false;
-    for (let k = 0; k < 4; k++) {
-      p.set(head.x, footY + (topY - footY) * k / 3, head.z);
-      const r = sceneSDF(p, BODY_R + 0.1, (s) => s.solid);
-      if (r.sh && r.d < BODY_R) {
-        normalOf(r.sh, p, n);
-        rig.position.addScaledVector(n, BODY_R - r.d + 0.001);
-        const vn = player.vel.dot(n);
-        if (vn < 0) player.vel.addScaledVector(n, -vn);
-        if (k === 0 && n.y > 0.55) { player.grounded = true; player.groundN.copy(n); player.groundSlip = r.sh.slip; }
-        moved = true;
-        break;
-      }
+    p.set(head.x, rig.position.y + FOOT_R, head.z);
+    const r = sceneSDF(p, FOOT_R + 1.5, (sh) => sh.floor || (!hooked && sh.solid && sdfShape(sh, p) > -0.12));
+    if (!r.sh || r.d >= FOOT_R) break;
+    normalOf(r.sh, p, n);
+    let up = -1;
+    if (r.sh.floor && n.y < 0.55) {   // pés dentro da beirada da plataforma: sobe em cima dela
+      for (let k = 1; k <= 14; k++) { q.copy(p).y += k * 0.1; if (sdfShape(r.sh, q) >= FOOT_R) { up = k * 0.1; break; } }
     }
-    if (!moved) break;
+    if (up > 0) { rig.position.y += up; n.set(0, 1, 0); }
+    else rig.position.addScaledVector(n, FOOT_R - r.d + 0.001);
+    const vn = player.vel.dot(n);
+    if (vn < 0) player.vel.addScaledVector(n, -vn);
+    if (n.y > 0.55) { player.grounded = true; player.groundN.copy(n); player.groundSlip = r.sh.slip; }
   }
-  // contato leve com o chão (para saber que está em pé)
   if (!player.grounded) {
     const head = headPos(tmp);
-    p.set(head.x, rig.position.y + BODY_R - 0.03, head.z);
-    const r = sceneSDF(p, BODY_R + 0.1, (s) => s.solid);
-    if (r.sh && r.d < BODY_R) { normalOf(r.sh, p, n); if (n.y > 0.55) { player.grounded = true; player.groundN.copy(n); player.groundSlip = r.sh.slip; } }
+    p.set(head.x, rig.position.y + FOOT_R - 0.03, head.z);
+    const r = sceneSDF(p, FOOT_R + 0.5, (sh) => sh.floor || (!hooked && sh.solid));
+    if (r.sh && r.d < FOOT_R) { normalOf(r.sh, p, n); if (n.y > 0.55) { player.grounded = true; player.groundN.copy(n); player.groundSlip = r.sh.slip; } }
   }
 }
 
@@ -694,6 +717,7 @@ function updateTurn(dt) {
   } else if (x) turnAroundHead(-x * 2.2 * dt);
 }
 function turnAroundHead(a) {
+  for (const h of hands) h.velReset = true;
   rig.updateMatrixWorld(true);
   const hp = headPos(new V3());
   rig.rotation.y += a;
@@ -752,8 +776,8 @@ function step(dt) {
   updateTurn(dt);
   computeHands();
   for (const h of hands) {
+    if (renderer.xr.isPresenting) { autoHook(h, dt); continue; }
     if (h.gripDown && !h.prevDown && !h.grip) tryGrab(h);
-    else if (h.gripDown && !h.grip && renderer.xr.isPresenting) tryGrab(h);   // segurando o grip e encostando numa forma
     if (!h.gripDown && h.grip) release(h);
   }
   physics(dt);
@@ -890,7 +914,7 @@ btnVR.onclick = async () => {
 // API de teste
 window.__g = {
   shapes, hands, player, run, rig, camera, desk, U, N, S, L, TOP_Y, TOP_Z, stopBtn, againBtn,
-  step, tryGrab, release, lunge, resetRun, placePlayer, sceneSDF, sdfShape, normalOf, finishRun, pressButton, headPos,
+  step, tryGrab, release, lunge, autoHook, resetRun, placePlayer, sceneSDF, sdfShape, normalOf, finishRun, pressButton, headPos,
   grabAt(h, sh, point) { grabShape(h, sh, point); },
   pause(v) { paused = v; }, start() { desk.active = true; playing = true; showMenu(false); },
 };

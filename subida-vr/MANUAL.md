@@ -17,16 +17,18 @@ do Guardian.
 
 | Ação | Como |
 |---|---|
-| Enganchar a garra | Encoste a **ponta da garra** (bolinha branca na lâmina) numa forma e aperte o **grip** ou o **gatilho** |
-| Sem garras | Na tela inicial, desligue "Garras de alpinista" para agarrar com a mão (círculo branco) |
+| Enganchar a garra | **Sem apertar nada**: encoste a ponta da garra (bolinha branca) numa forma e ela engancha sozinha |
+| Soltar a garra | Dê um **puxão rápido para trás**, ou, com a outra garra presa, leve a mão para a próxima forma (ela solta sozinha). Apertar o grip também solta. |
+| Sem garras | Na tela inicial, desligue "Garras de alpinista": aí a mão (círculo branco) engancha do mesmo jeito |
 | Subir | Agarrado, **puxe a mão para baixo**: o corpo sobe |
-| Impulso | Puxe rápido e **solte**: você é lançado e pode pegar uma forma mais longe |
-| Subir numa borda | Apoie a mão em cima de uma superfície plana abaixo da cabeça e solte |
+| Subir no topo | Enganche na barra amarela e puxe o corpo por cima da beirada: você sobe sozinho na plataforma |
 | Andar | **Analógico esquerdo** (só em superfícies planas) |
 | Girar | **Analógico direito** (em passos ou suave, escolha na tela inicial) |
 | Recomeçar | **Segure B ou Y** |
 
 ## Regras
+
+- Você não tem corpo: só os pés encostam no chão e nas plataformas. A cabeça e o corpo passam por dentro das formas.
 
 - Você começa de frente para a rampa, com 3 barras amarelas logo à frente: enganche nelas para começar.
 - O tempo começa quando você sai da plataforma branca (ou agarra a primeira forma).
