@@ -784,22 +784,49 @@ btnPC.onclick = () => {
   desk.active = true; playing = true; showMenu(false);
   renderer.domElement.requestPointerLock?.();
 };
+const SITE = 'https://filhodavih-ai.github.io/Davih-Telles/subida-vr/';
+const statusEl = document.getElementById('status');
+const isQuest = /OculusBrowser|Quest|Oculus/i.test(navigator.userAgent);
+function vrProblem() {
+  if (!window.isSecureContext) return `O VR só funciona por um endereço https. Abra no navegador do Quest: ${SITE}`;
+  if (!navigator.xr) return isQuest
+    ? 'Este navegador do Quest não liberou o WebXR. Abra no app "Navegador" (Meta Quest Browser), não dentro de outro app.'
+    : `Você está fora do Quest (celular ou PC). Coloque o Quest, abra o app "Navegador" e entre em: ${SITE}`;
+  return '';
+}
+async function startXR() {
+  const opts = [{ optionalFeatures: ['local-floor', 'bounded-floor'] }, { optionalFeatures: ['local-floor'] }, {}];
+  let err = null;
+  for (const o of opts) { try { return await navigator.xr.requestSession('immersive-vr', o); } catch (e) { err = e; } }
+  throw err;
+}
 btnVR.onclick = async () => {
   initAudio();
+  const prob = vrProblem();
+  if (prob) { statusEl.textContent = prob; return; }
+  statusEl.textContent = 'Abrindo o VR…';
   try {
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    const session = await startXR();
     await renderer.xr.setSession(session);
+    statusEl.textContent = '';
     camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
     desk.active = false; playing = true; menuEl.style.display = 'none';
     resetRun(); setTimeout(() => placePlayer(START, 0), 700);
     session.addEventListener('end', () => { camera.position.set(0, 1.6, 0); showMenu(true); placePlayer(START, 0); });
-  } catch (e) { document.getElementById('status').textContent = 'Não foi possível entrar no VR: ' + e.message; }
+  } catch (e) {
+    statusEl.textContent = (isQuest
+      ? 'O Quest recusou o VR. Feche outras abas em VR, recarregue a página e toque em Entrar no VR de novo.'
+      : 'Este aparelho não tem VR. Abra no navegador do Quest: ' + SITE) + ` (${e.name || 'erro'}: ${e.message})`;
+  }
 };
 (async () => {
-  if (navigator.xr) {
-    try { const ok = await navigator.xr.isSessionSupported('immersive-vr'); btnVR.disabled = !ok; if (!ok) btnVR.textContent = 'VR indisponível neste navegador'; }
-    catch (e) { btnVR.disabled = true; }
-  } else { btnVR.disabled = true; btnVR.textContent = 'VR indisponível (abra no navegador do Quest)'; }
+  // o botão fica sempre ativo: ao tocar, ele tenta entrar ou explica o motivo
+  const prob = vrProblem();
+  if (prob) { statusEl.textContent = prob; return; }
+  try {
+    const ok = await navigator.xr.isSessionSupported('immersive-vr');
+    if (!ok && !isQuest) statusEl.textContent = 'Este aparelho não tem VR. Abra no navegador do Quest: ' + SITE;
+  } catch (e) { /* tenta mesmo assim ao tocar */ }
 })();
 
 // API de teste
