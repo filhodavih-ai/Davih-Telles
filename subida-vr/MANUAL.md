@@ -1,0 +1,48 @@
+# Subida – manual
+
+Escalada em VR para o Meta Quest 3: suba uma rampa lisa cheia de formas (blocos, bolas, barras,
+anéis e peças que se mexem) usando só as mãos, e aperte o **botão vermelho** no topo para parar o tempo.
+
+## Como abrir no Quest 3
+
+1. No Quest, abra o **Navegador** (Meta Quest Browser).
+2. Acesse: **https://filhodavih-ai.github.io/Davih-Telles/subida-vr/**
+3. Toque em **Entrar no VR** e aceite a permissão.
+4. Dica: no navegador, adicione a página aos favoritos para abrir rápido.
+
+Fique em um espaço livre (o jogo é feito para jogar em pé). Antes de jogar, desenhe o limite
+do Guardian.
+
+## Controles
+
+| Ação | Como |
+|---|---|
+| Agarrar | Encoste a mão (círculo branco) numa forma e aperte o **grip** ou o **gatilho** |
+| Subir | Agarrado, **puxe a mão para baixo**: o corpo sobe |
+| Impulso | Puxe rápido e **solte**: você é lançado e pode pegar uma forma mais longe |
+| Subir numa borda | Apoie a mão em cima de uma superfície plana abaixo da cabeça e solte |
+| Andar | **Analógico esquerdo** (só em superfícies planas) |
+| Girar | **Analógico direito** (em passos ou suave, escolha na tela inicial) |
+| Recomeçar | **Segure B ou Y** |
+
+## Regras
+
+- O tempo começa quando você sai da plataforma branca (ou agarra a primeira forma).
+- A rampa é lisa: se soltar tudo, você escorrega até bater numa forma.
+- Caiu pelo lado? Você volta ao começo e o tempo continua.
+- O relógio fica em cima da sua mão esquerda.
+- No topo, agarre a **barra amarela**, suba e aperte o **botão vermelho**. O melhor tempo fica salvo.
+- O **botão verde** do topo leva você de volta ao começo para tentar de novo.
+
+## Seções
+
+1. **Blocos** (laranja) – fácil, alguns degraus para ficar em pé.
+2. **Bolas** (azul) – esferas e losangos.
+3. **Barras** (verde) – barras finas e cápsulas.
+4. **Anéis** (roxo) – argolas e prismas.
+5. **Movimento** (rosa) – barras girando e blocos que deslizam.
+
+## Testar no computador
+
+Abra o mesmo endereço no Chrome/Edge e clique em **Jogar no PC (teste)**.
+Mouse olha · botão esquerdo/direito agarra a forma da mira · W/S/A/D puxa · Espaço dá impulso · R recomeça.

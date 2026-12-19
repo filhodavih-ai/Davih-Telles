@@ -1,0 +1,8 @@
+{
+  "name": "Subida – escalada de formas em VR",
+  "short_name": "Subida",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#cfe8ff",
+  "theme_color": "#141c28"
+}

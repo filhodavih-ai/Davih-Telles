@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subida – escalada de formas em VR</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe8ff; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(207,232,255,0.55); }
+  .card { background: #141c28; color: #eef3f8; border-radius: 22px; padding: 30px 34px; max-width: 560px; width: calc(100% - 40px); box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+  h1 { margin: 0; font-size: 54px; letter-spacing: 2px; color: #ffb547; }
+  .sub { color: #9fb2c3; margin: 4px 0 20px; }
+  .shapes { font-size: 30px; letter-spacing: 6px; margin-bottom: 14px; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 14px; padding: 14px 18px; cursor: pointer; width: 100%; margin: 6px 0; }
+  #btnVR { background: #ff8a3d; color: #fff; font-size: 20px; }
+  #btnVR:disabled { background: #4a5563; color: #a9b4c0; cursor: default; }
+  #btnPC { background: #2b3a4d; color: #fff; }
+  #optSnap { background: #1d2a3a; color: #cfe3ff; font-weight: 600; }
+  #best { color: #6ee69a; font-weight: 700; margin: 12px 0 4px; }
+  #status { color: #ff9a9a; min-height: 1em; }
+  ul { padding-left: 20px; color: #cdd8e3; line-height: 1.5; font-size: 15px; }
+  #hud { position: fixed; top: 12px; left: 12px; background: rgba(20,28,40,0.8); color: #fff; padding: 8px 14px; border-radius: 10px; font: 700 18px ui-monospace, monospace; display: none; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #1d2633; display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
+</head>
+<body>
+<div id="menu"><div class="card">
+  <div class="shapes">●■▲◆○</div>
+  <h1>SUBIDA</h1>
+  <div class="sub">Suba uma rampa cheia de formas usando só as mãos. Aperte o botão vermelho no topo.</div>
+  <button id="btnVR">Entrar no VR</button>
+  <button id="btnPC">Jogar no PC (teste)</button>
+  <button id="optSnap">Giro em passos</button>
+  <div id="best"></div>
+  <div id="status"></div>
+  <ul>
+    <li><b>Grip ou gatilho</b> perto de uma forma: agarra. Puxe a mão para baixo para subir.</li>
+    <li>Solte puxando rápido para ser lançado e pegar uma forma mais longe.</li>
+    <li>A rampa é lisa: se soltar tudo, você escorrega.</li>
+    <li>O tempo começa ao sair da plataforma e para no <b>botão vermelho</b> do topo.</li>
+    <li><b>Segure B ou Y</b>: recomeçar · <b>Analógico direito</b>: girar · <b>Analógico esquerdo</b>: andar no plano.</li>
+    <li>PC: mouse olha · botão esquerdo/direito agarra na mira · W/S/A/D puxa · Espaço impulso · R recomeça.</li>
+  </ul>
+</div></div>
+<div id="hud"></div>
+<div id="cross"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
-> **Novo: [Cume VR](cume-vr/) – escalada em montanhas reais para Meta Quest 3.**
-> Veja o manual em [`cume-vr/MANUAL.md`](cume-vr/MANUAL.md).
+> **Novo: [Subida](subida-vr/) – escalada de formas em VR para Meta Quest 3.**
+> Manual em [`subida-vr/MANUAL.md`](subida-vr/MANUAL.md).
 
 # Pintura VR 🎨
 
