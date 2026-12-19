@@ -18,6 +18,7 @@
   #btnVR:disabled { background: #4a5563; color: #a9b4c0; cursor: default; }
   #btnPC { background: #2b3a4d; color: #fff; }
   #dl { display:block; text-align:center; color:#9fd0ff; margin-top:8px; font-weight:600; }
+  #optClaws { background:#1d2a3a; color:#ffd9b8; font-weight:600; }
   #optSnap { background: #1d2a3a; color: #cfe3ff; font-weight: 600; }
   #best { color: #6ee69a; font-weight: 700; margin: 12px 0 4px; }
   #status { color: #ff9a9a; min-height: 1em; }
@@ -31,16 +32,17 @@
 <div id="menu"><div class="card">
   <div class="shapes">●■▲◆○</div>
   <h1>SUBIDA</h1>
-  <div style="color:#6f8497;font-size:13px">versão 3</div>
+  <div style="color:#6f8497;font-size:13px">versão 4</div>
   <div class="sub">Suba uma rampa cheia de formas usando só as mãos. Aperte o botão vermelho no topo.</div>
   <button id="btnVR">Entrar no VR</button>
   <button id="btnPC">Jogar no PC (teste)</button>
+  <button id="optClaws" class="opt">Garras de alpinista: SIM</button>
   <button id="optSnap">Giro em passos</button>
   <a id="dl" href="subida.html" download>⬇ Baixar o jogo (arquivo HTML único)</a>
   <div id="best"></div>
   <div id="status"></div>
   <ul>
-    <li><b>Grip ou gatilho</b> perto de uma forma: agarra. Puxe a mão para baixo para subir.</li>
+    <li>Nas mãos você tem <b>garras de alpinista</b>: encoste a <b>ponta da garra</b> numa forma e aperte o <b>grip ou gatilho</b> para enganchar. Puxe a mão para baixo para subir.</li>
     <li>Solte puxando rápido para ser lançado e pegar uma forma mais longe.</li>
     <li>A rampa é lisa: se soltar tudo, você escorrega.</li>
     <li>O tempo começa ao sair da plataforma e para no <b>botão vermelho</b> do topo.</li>
@@ -50,6 +52,6 @@
 </div></div>
 <div id="hud"></div>
 <div id="cross"></div>
-<script type="module" src="game.js?v=3"></script>
+<script type="module" src="game.js?v=4"></script>
 </body>
 </html>

@@ -17,7 +17,8 @@ do Guardian.
 
 | Ação | Como |
 |---|---|
-| Agarrar | Encoste a mão (círculo branco) numa forma e aperte o **grip** ou o **gatilho** |
+| Enganchar a garra | Encoste a **ponta da garra** (bolinha branca na lâmina) numa forma e aperte o **grip** ou o **gatilho** |
+| Sem garras | Na tela inicial, desligue "Garras de alpinista" para agarrar com a mão (círculo branco) |
 | Subir | Agarrado, **puxe a mão para baixo**: o corpo sobe |
 | Impulso | Puxe rápido e **solte**: você é lançado e pode pegar uma forma mais longe |
 | Subir numa borda | Apoie a mão em cima de uma superfície plana abaixo da cabeça e solte |
@@ -27,6 +28,7 @@ do Guardian.
 
 ## Regras
 
+- Você começa de frente para a rampa, com 3 barras amarelas logo à frente: enganche nelas para começar.
 - O tempo começa quando você sai da plataforma branca (ou agarra a primeira forma).
 - A rampa é lisa: se soltar tudo, você escorrega até bater numa forma.
 - Caiu pelo lado? Você volta ao começo e o tempo continua.

@@ -20,7 +20,7 @@ function fmt(t) {
   const m = Math.floor(t / 60), s = t - m * 60;
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
 }
-const settings = Object.assign({ snap: true }, JSON.parse(localStorage.getItem('subida_settings') || '{}'));
+const settings = Object.assign({ snap: true, claws: true }, JSON.parse(localStorage.getItem('subida_settings') || '{}'));
 const saveSettings = () => localStorage.setItem('subida_settings', JSON.stringify(settings));
 let best = parseFloat(localStorage.getItem('subida_best') || '0');
 
@@ -226,7 +226,12 @@ function placeKind(kind, s, x, color) {
   }
 }
 
-let sCur = 1.2, xCur = 0;
+// barras de largada: logo na frente da plataforma, na altura do peito
+for (const [s0, h0] of [[0.35, 1.0], [1.15, 1.05], [1.95, 1.0]]) {
+  addShape('cyl', { r: 0.06, h: 1.3 }, S(s0, 0, h0), qR(qZ(Math.PI / 2)), 0xffd23f);
+  for (const px of [-1.25, 1.25]) addShape('cyl', { r: 0.04, h: h0 / 2 }, S(s0, px, h0 / 2), rampQ.clone(), 0xffd23f);
+}
+let sCur = 2.7, xCur = 0;
 const sectionStarts = [];
 for (const sec of SECTIONS) {
   sectionStarts.push({ s: sCur - 0.5, sec });
@@ -271,7 +276,7 @@ for (const { s, sec } of sectionStarts) {
 for (const sx of [-1, 1]) addShape('box', { x: 0.08, y: 0.12, z: L / 2 }, S(L / 2, sx * (W / 2 + 0.08), 0.02), rampQ.clone(), 0xb8c4d4, { grab: true, shadow: false });
 
 // plataforma de saída
-const START = new V3(0, 0, 2.6);
+const START = new V3(0, 0, 0.75);
 addShape('box', { x: W / 2 + 1, y: 0.5, z: 2.6 }, new V3(0, -0.5, 2.6), new THREE.Quaternion(), 0xffffff,
   { mat: new THREE.MeshLambertMaterial({ color: 0xf6f7fb }), grab: false, shadow: false });
 // plataforma do topo
@@ -383,24 +388,58 @@ const BODY_R = 0.2;
 const player = { vel: new V3(), grounded: false, groundN: new V3(0, 1, 0), groundSlip: false, wasGrounded: false };
 const run = { time: 0, running: false, finished: false, record: false };
 
+// Garra de alpinista (piolet): o cabo sai do punho para cima e a lâmina aponta para a frente
+const CLAW_TIP = new V3(0, 0.355, -0.205);
+function makeClaw(side) {
+  const g = new THREE.Group();
+  const steel = new THREE.MeshLambertMaterial({ color: 0xd9dee5 });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x2b2f35 });
+  const shaftMat = new THREE.MeshLambertMaterial({ color: side === 'left' ? 0x1e6fd6 : 0xff7a1a });
+  const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
+  add(new THREE.CylinderGeometry(0.0125, 0.0145, 0.46, 10), shaftMat, 0, 0.17, 0);
+  add(new THREE.CylinderGeometry(0.019, 0.017, 0.13, 10), dark, 0, 0.0, 0);
+  add(new THREE.ConeGeometry(0.008, 0.04, 6), steel, 0, -0.11, 0.0, Math.PI);
+  add(new THREE.BoxGeometry(0.03, 0.045, 0.05), dark, 0, 0.405, 0.0);
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.012, 0.432);
+  sh.bezierCurveTo(0.06, 0.435, 0.15, 0.405, 0.205, 0.355);
+  for (const [x, y] of [[0.18, 0.366], [0.17, 0.372], [0.155, 0.374], [0.145, 0.381], [0.13, 0.383], [0.12, 0.39], [0.1, 0.392]]) sh.lineTo(x, y);
+  sh.bezierCurveTo(0.06, 0.4, 0.02, 0.395, -0.012, 0.392);
+  sh.lineTo(-0.012, 0.432);
+  const pickG = new THREE.ExtrudeGeometry(sh, { depth: 0.008, bevelEnabled: false, curveSegments: 10 });
+  pickG.rotateY(Math.PI / 2); pickG.translate(-0.004, 0, 0);
+  add(pickG, steel, 0, 0, 0);
+  const az = new THREE.Shape();
+  az.moveTo(0.01, 0.43); az.quadraticCurveTo(-0.05, 0.43, -0.085, 0.405); az.lineTo(-0.085, 0.398); az.quadraticCurveTo(-0.05, 0.415, 0.01, 0.412);
+  const azG = new THREE.ExtrudeGeometry(az, { depth: 0.036, bevelEnabled: false, curveSegments: 6 });
+  azG.rotateY(Math.PI / 2); azG.translate(-0.018, 0, 0);
+  add(azG, steel, 0, 0, 0);
+  // ponta brilhante para ver onde engancha
+  add(new THREE.SphereGeometry(0.012, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), CLAW_TIP.x, CLAW_TIP.y, CLAW_TIP.z);
+  return g;
+}
+const useClaws = () => settings.claws;
 const handGeo = new THREE.SphereGeometry(0.045, 24, 16);
 const outlineGeo = new THREE.SphereGeometry(0.052, 24, 16);
 const hands = ['left', 'right'].map((side, i) => {
   const mesh = new THREE.Mesh(handGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
   const outline = new THREE.Mesh(outlineGeo, new THREE.MeshBasicMaterial({ color: 0x1d2633, side: THREE.BackSide, fog: false }));
   mesh.add(outline); scene.add(mesh);
-  return { side, i, mesh, pos: new V3(), grip: null, gripDown: false, prevDown: false, gp: null, space: null,
+  return { side, i, mesh, claw: makeClaw(side), hand: new V3(), ray: null, pos: new V3(), grip: null, gripDown: false, prevDown: false, gp: null, space: null,
     offset: new V3(), stick: new THREE.Vector2(), btnB: false, haptic: null };
 });
 
 for (let i = 0; i < 2; i++) {
   const gs = renderer.xr.getControllerGrip(i);
   rig.add(gs);
+  const rs = renderer.xr.getController(i);
+  rig.add(rs);
   gs.addEventListener('connected', (e) => {
     const h = e.data.handedness === 'left' ? hands[0] : hands[1];
-    h.space = gs; h.gp = e.data.gamepad;
+    h.space = gs; h.gp = e.data.gamepad; h.ray = rs;
+    rs.add(h.claw); h.claw.position.set(0, -0.02, 0.03); h.claw.quaternion.identity();
   });
-  gs.addEventListener('disconnected', () => { for (const h of hands) if (h.space === gs) { h.space = null; h.gp = null; } });
+  gs.addEventListener('disconnected', () => { for (const h of hands) if (h.space === gs) { h.space = null; h.gp = null; h.ray?.remove(h.claw); h.ray = null; } });
 }
 function pulse(h, v, ms) { try { h.gp?.hapticActuators?.[0]?.pulse(v, ms); } catch (e) { /* ignora */ } }
 
@@ -449,13 +488,19 @@ function computeHands() {
   rig.updateMatrixWorld(true);
   const head = headPos(tmp);
   for (const h of hands) {
-    if (vr) { if (h.space) h.pos.setFromMatrixPosition(h.space.matrixWorld); }
+    if (vr) {
+      if (h.space) h.hand.setFromMatrixPosition(h.space.matrixWorld);
+      if (useClaws() && h.ray) { h.claw.updateMatrixWorld(true); h.pos.copy(CLAW_TIP).applyMatrix4(h.claw.matrixWorld); }
+      else h.pos.copy(h.hand);
+      continue;
+    }
     else if (h.grip) h.pos.copy(head).add(h.offset);
     else {
       const fwd = camera.getWorldDirection(tmp2);
       const right = tmp3.set(-fwd.z, 0, fwd.x).normalize();
-      h.pos.copy(head).addScaledVector(fwd, 0.5).addScaledVector(right, h.i ? 0.2 : -0.2).y -= 0.12;
+      h.pos.copy(head).addScaledVector(fwd, 0.5).addScaledVector(right, (h.i ? 1 : -1) * (useClaws() ? 0.3 : 0.2)).y -= 0.12;
     }
+    h.hand.copy(h.pos);
   }
 }
 
@@ -481,7 +526,7 @@ function grabShape(h, sh, point) {
 function tryGrab(h) {
   if (renderer.xr.isPresenting) {
     const r = sceneSDF(h.pos, 0.3, (s) => s.grab);
-    if (r.sh && r.d < 0.06) { grabShape(h, r.sh, h.pos); return true; }
+    if (r.sh && r.d < (useClaws() ? 0.08 : 0.06)) { grabShape(h, r.sh, h.pos); return true; }
     return false;
   }
   const hit = rayHit();
@@ -539,8 +584,10 @@ function resetRun() {
 function placePlayer(pos, yaw) {
   rig.rotation.set(0, yaw, 0);
   rig.position.copy(pos);
-  if (renderer.xr.isPresenting) {   // centraliza a cabeça do jogador no ponto de saída
+  if (renderer.xr.isPresenting) {   // vira o jogador para a rampa e centraliza a cabeça no ponto de saída
     rig.updateMatrixWorld(true);
+    const d = camera.getWorldDirection(tmp2);
+    if (Math.hypot(d.x, d.z) > 0.1) { rig.rotation.y += yaw - Math.atan2(-d.x, -d.z); rig.updateMatrixWorld(true); }
     const hp = headPos(tmp);
     rig.position.x += pos.x - hp.x; rig.position.z += pos.z - hp.z;
   }
@@ -570,7 +617,7 @@ function physics(dt) {
     }
     d.divideScalar(gripping.length).clampLength(0, 0.4);
     rig.position.add(d);
-    for (const h of hands) h.pos.add(d);
+    for (const h of hands) { h.pos.add(d); h.hand.add(d); }
     player.vel.lerp(tmp2.copy(d).divideScalar(dt), 0.4);
   } else {
     player.vel.y -= 9.81 * dt;
@@ -733,7 +780,16 @@ function updateVisuals(dt) {
   const vr = renderer.xr.isPresenting;
   for (const h of hands) {
     h.mesh.visible = vr ? !!h.space : desk.active;
-    if (h.grip) h.mesh.position.copy(tmp2.copy(h.grip.local).applyMatrix4(h.grip.sh.mesh.matrixWorld));
+    h.claw.visible = useClaws() && (vr ? !!h.ray : desk.active);
+    if (!vr && useClaws()) {
+      if (h.claw.parent !== scene) scene.add(h.claw);
+      const q = camera.getWorldQuaternion(new THREE.Quaternion());
+      h.claw.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.15, h.i ? 0.75 : -0.75, h.i ? -0.2 : 0.2)));
+      const tipP = h.grip ? tmp2.copy(h.grip.local).applyMatrix4(h.grip.sh.mesh.matrixWorld) : tmp2.copy(h.pos);
+      h.claw.position.copy(tipP).sub(tmp3.copy(CLAW_TIP).applyQuaternion(h.claw.quaternion));
+      h.mesh.position.copy(h.claw.position);
+    } else if (useClaws()) h.mesh.position.copy(h.hand);
+    else if (h.grip) h.mesh.position.copy(tmp2.copy(h.grip.local).applyMatrix4(h.grip.sh.mesh.matrixWorld));
     else h.mesh.position.copy(h.pos);
     h.mesh.scale.setScalar(h.grip ? 0.85 : h.gripDown ? 0.92 : 1);
   }
@@ -772,8 +828,10 @@ const btnVR = document.getElementById('btnVR');
 const btnPC = document.getElementById('btnPC');
 const optSnap = document.getElementById('optSnap');
 function updateHtmlBest() { document.getElementById('best').textContent = best ? `Seu melhor tempo: ${fmt(best)}` : 'Ainda sem tempo registrado.'; }
-function syncOpts() { optSnap.textContent = settings.snap ? 'Giro em passos' : 'Giro suave'; }
+function syncOpts() { optSnap.textContent = settings.snap ? 'Giro em passos' : 'Giro suave'; optClaws.textContent = settings.claws ? 'Garras de alpinista: SIM' : 'Garras de alpinista: NÃO (só as mãos)'; }
 optSnap.onclick = () => { settings.snap = !settings.snap; saveSettings(); syncOpts(); };
+const optClaws = document.getElementById('optClaws');
+optClaws.onclick = () => { settings.claws = !settings.claws; saveSettings(); syncOpts(); for (const h of hands) h.grip = null; };
 function showMenu(v) { menuEl.style.display = v ? 'flex' : 'none'; crossEl.style.display = v ? 'none' : 'block'; hudEl.style.display = v ? 'none' : 'block'; if (v) { desk.active = false; playing = false; } }
 updateHtmlBest(); syncOpts(); drawTopBoard();
 placePlayer(START, 0);
