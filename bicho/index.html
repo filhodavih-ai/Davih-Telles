@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bicharada – pega-pega com os braços</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html, body { margin: 0; height: 100%; background: #a8dcff; font-family: system-ui, sans-serif; color: #eef3f8; }
+  body.playing { overflow: hidden; }
+  canvas { display: block; }
+  #menu { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px 0; box-sizing: border-box; }
+  .card { background: #141c28; border-radius: 22px; padding: 26px 28px; max-width: 600px; width: calc(100% - 28px); box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  h1 { margin: 0; font-size: 46px; letter-spacing: 1px; color: #ffcf4a; }
+  .sub { color: #9fb2c3; margin: 4px 0 16px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: #8ea3b6; margin: 18px 0 8px; }
+  .row { display: flex; gap: 16px; align-items: center; }
+  #preview { width: 120px; height: 140px; background: #1e2a3a; border-radius: 16px; flex: none; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; flex: 1; }
+  .grid button { font-size: 26px; padding: 8px 0; background: #1e2a3a; border: 2px solid transparent; border-radius: 12px; cursor: pointer; color: #fff; }
+  .grid button small { display: block; font-size: 11px; color: #b9c7d4; }
+  .grid button.on { border-color: #ffcf4a; background: #2b3b50; }
+  select, input[type=color], input[type=text] { font: inherit; background: #1e2a3a; color: #fff; border: 0; border-radius: 10px; padding: 8px 10px; }
+  input[type=color] { width: 48px; height: 38px; padding: 2px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .opts label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #b9c7d4; }
+  .mods { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mods label { background: #1e2a3a; border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; align-items: flex-start; cursor: pointer; font-size: 14px; }
+  .mods small { display: block; color: #8ea3b6; font-size: 12px; }
+  .play { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+  .play button { font: inherit; font-weight: 700; border: 0; border-radius: 14px; padding: 14px; cursor: pointer; color: #fff; font-size: 17px; }
+  #btnVR { grid-column: 1 / 3; background: #ff8a3d; font-size: 21px; }
+  #btn3D { background: #2b3a4d; } #btn2D { background: #3a8f5a; }
+  #status { color: #ff9a9a; min-height: 1em; margin-top: 8px; font-size: 14px; }
+  .help { color: #b9c7d4; font-size: 14px; line-height: 1.5; padding-left: 18px; }
+  #hud { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(20,28,40,.8); padding: 8px 14px; border-radius: 10px; font-weight: 700; display: none; white-space: nowrap; }
+  #pause { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(20,28,40,.5); }
+  #pause .card { max-width: 320px; text-align: center; }
+  #pause button { font: inherit; font-weight: 700; width: 100%; margin: 6px 0; padding: 12px; border: 0; border-radius: 12px; cursor: pointer; }
+  @media (max-width: 520px) { .opts, .mods { grid-template-columns: 1fr; } h1 { font-size: 36px; } #preview { width: 90px; } }
+</style>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
+</head>
+<body>
+<div id="menu"><div class="card">
+  <h1>BICHARADA</h1>
+  <div class="sub">Pega-pega sem pernas: você anda com os braços. Em VR no Quest, ou em 2D no navegador. <span style="color:#6f8497">· versão 1</span></div>
+
+  <h2>Seu bicho</h2>
+  <div class="row"><canvas id="preview" width="240" height="280"></canvas><div class="grid" id="animals"></div></div>
+  <div class="opts" style="margin-top:10px">
+    <label>Cor <span><input type="color" id="color"> <button id="colorReset" style="font:inherit;background:#1e2a3a;color:#b9c7d4;border:0;border-radius:10px;padding:8px 10px;cursor:pointer">cor original</button></span></label>
+    <label>Chapéu <select id="hat"></select></label>
+    <label>Seu nome <input type="text" id="name" maxlength="12"></label>
+  </div>
+
+  <h2>Partida</h2>
+  <div class="opts">
+    <label>Modo <select id="mode"><option value="classico">Clássico (passa o pega)</option><option value="infeccao">Infecção (pegou, vira pegador)</option></select></label>
+    <label>Bichos no mapa <select id="bots"></select></label>
+    <label>Tempo <select id="minutes"><option value="1">1 minuto</option><option value="2">2 minutos</option><option value="3">3 minutos</option><option value="5">5 minutos</option></select></label>
+    <label>Giro no VR <select id="turn"><option value="passo">Em passos</option><option value="suave">Suave</option></select></label>
+    <label>Gráfico <select id="light"><option value="1">Leve (mais rápido)</option><option value="0">Bonito</option></select></label>
+  </div>
+
+  <h2>Modificadores</h2>
+  <div class="mods" id="mods"></div>
+
+  <div class="play">
+    <button id="btnVR">Entrar no VR (Quest)</button>
+    <button id="btn3D">Jogar 3D no PC</button>
+    <button id="btn2D">Jogar 2D</button>
+  </div>
+  <div id="status"></div>
+
+  <h2>Como jogar</h2>
+  <ul class="help">
+    <li><b>VR:</b> encoste as mãos no chão e empurre para trás para andar. Empurre forte para baixo para pular. Dá para escalar árvore, torre e casinha. Analógico direito gira, B ou Y volta para o começo.</li>
+    <li><b>2D:</b> ← → (ou A/D) corre, ↑ ou espaço pula. Encostado na parede, segure a seta para a parede e o pulo para escalar. No celular aparecem botões.</li>
+    <li><b>3D no PC:</b> WASD anda, mouse olha, espaço pula, W contra a parede escala, clique dá um tapa.</li>
+    <li>O pegador tem um <b>anel vermelho</b> em cima da cabeça (no 2D, uma seta). Encoste nos outros para pegar.</li>
+  </ul>
+</div></div>
+<div id="hud"></div>
+<div id="pause"><div class="card"><b>Pausado</b><button id="resume" style="background:#ff8a3d;color:#fff">Continuar</button><button id="toMenu" style="background:#2b3a4d;color:#fff">Voltar ao menu</button></div></div>
+<script type="module" src="main.js?v=1"></script>
+</body>
+</html>

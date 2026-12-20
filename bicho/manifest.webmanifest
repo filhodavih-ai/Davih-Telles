@@ -1,0 +1,8 @@
+{
+  "name": "Bicharada – pega-pega com os braços",
+  "short_name": "Bicharada",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#a8dcff",
+  "theme_color": "#141c28"
+}

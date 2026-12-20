@@ -1,3 +1,5 @@
+> **Novo: [Bicharada](bicho/) – pega-pega com os braços, em VR (Quest) ou 2D.** Manual em [`bicho/MANUAL.md`](bicho/MANUAL.md).
+
 > **Novo: [Subida](subida-vr/) – escalada de formas em VR para Meta Quest 3.**
 > Manual em [`subida-vr/MANUAL.md`](subida-vr/MANUAL.md).
 
