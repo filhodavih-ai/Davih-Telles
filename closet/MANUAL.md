@@ -11,6 +11,13 @@ Seu personagem fica num palco no meio de um quartinho-closet e você troca tudo 
 1. Abra o app **Navegador** (Meta Quest Browser).
 2. Entre no endereço acima e toque em **Entrar no VR**.
 
+## Modo espelho (ser o personagem)
+No VR você começa **sendo o personagem**, em pé na frente de um espelho grande com moldura dourada.
+A cabeça do personagem segue o seu óculos e os braços seguem os controles, então o reflexo mexe junto com você.
+O guarda-roupa fica do seu lado: troque a roupa e veja na hora no espelho. **📸 Foto** tira uma selfie no espelho.
+O botão **🪞 Espelho / 🎭 Palco** troca entre ser o personagem e ver ele no palco.
+No navegador, use o botão **Ser o personagem (espelho)** (arraste para olhar em volta).
+
 ## Controles
 | Onde | Ação | Como |
 |---|---|---|

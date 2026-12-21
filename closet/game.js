@@ -75,6 +75,7 @@ function mesh(geo, mat, pos, parent, rot, scale) {
 // estante com pelúcias, plantas, varal de luzinhas e coração neon
 // ---------------------------------------------------------------------------
 const ROOM = { w: 6, d: 6, h: 2.9 };
+const MIRROR_Z = -1.2 + ROOM.d / 2, MIRROR = { w: 1.6, y0: 0.1, y1: 2.45 };
 {
   const floorTex = canvasTex(512, 512, (g, w, h) => {
     for (let i = 0; i < 8; i++) {
@@ -97,7 +98,7 @@ const ROOM = { w: 6, d: 6, h: 2.9 };
   }, [6, 3]);
   const wallMat = std('#ffffff', { map: wallTex, roughness: 0.95 });
   const panelMat = std('#fbf3f9', { roughness: 0.9 });
-  const walls = [[0, -1.2 - ROOM.d / 2, 0], [0, -1.2 + ROOM.d / 2, Math.PI], [-ROOM.w / 2, -1.2, Math.PI / 2], [ROOM.w / 2, -1.2, -Math.PI / 2]];
+  const walls = [[0, -1.2 - ROOM.d / 2, 0], [-ROOM.w / 2, -1.2, Math.PI / 2], [ROOM.w / 2, -1.2, -Math.PI / 2]];
   for (const [x, z, ry] of walls) {
     const wl = new THREE.Group(); wl.position.set(x, 0, z); wl.rotation.y = ry; scene.add(wl);
     mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.h), wallMat, [0, ROOM.h / 2, 0], wl).castShadow = false;
@@ -106,6 +107,31 @@ const ROOM = { w: 6, d: 6, h: 2.9 };
     mesh(new THREE.BoxGeometry(ROOM.w, 0.1, 0.04), std('#ffffff'), [0, 0.05, 0.03], wl);
   }
   mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), std('#fff8fc'), [0, ROOM.h, -1.2], null, [Math.PI / 2, 0, 0]).castShadow = false;
+  // parede da frente com o ESPELHO: um buraco na parede que mostra o quarto refletido atrás dela
+  {
+    const fw = new THREE.Group(); fw.position.set(0, 0, MIRROR_Z); fw.rotation.y = Math.PI; fw.userData.noMirror = true; scene.add(fw);
+    const sh = new THREE.Shape(); sh.moveTo(-ROOM.w / 2, 0); sh.lineTo(ROOM.w / 2, 0); sh.lineTo(ROOM.w / 2, ROOM.h); sh.lineTo(-ROOM.w / 2, ROOM.h); sh.closePath();
+    const hole = new THREE.Path(); hole.moveTo(-MIRROR.w / 2, MIRROR.y0); hole.lineTo(MIRROR.w / 2, MIRROR.y0); hole.lineTo(MIRROR.w / 2, MIRROR.y1); hole.lineTo(-MIRROR.w / 2, MIRROR.y1); hole.closePath();
+    sh.holes.push(hole);
+    const g = new THREE.ShapeGeometry(sh), uv = g.attributes.uv, pos = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + ROOM.w / 2) / ROOM.w, pos.getY(i) / ROOM.h);
+    mesh(g, wallMat, [0, 0, 0], fw).castShadow = false;
+    const side = (ROOM.w - MIRROR.w) / 2, cx = MIRROR.w / 2 + side / 2;
+    for (const s of [-1, 1]) {
+      mesh(new THREE.BoxGeometry(side, 0.9, 0.03), panelMat, [s * cx, 0.45, 0.015], fw);
+      mesh(new THREE.BoxGeometry(side, 0.05, 0.05), std('#ffffff'), [s * cx, 0.92, 0.03], fw);
+      mesh(new THREE.BoxGeometry(side, 0.1, 0.04), std('#ffffff'), [s * cx, 0.05, 0.03], fw);
+    }
+    // moldura dourada com laço em cima
+    const gold = std('#e8c070', { metalness: 0.75, roughness: 0.25 }), mw = MIRROR.w, mh = MIRROR.y1 - MIRROR.y0, my = (MIRROR.y0 + MIRROR.y1) / 2;
+    for (const [x, y, w, h] of [[0, MIRROR.y1 + 0.04, mw + 0.16, 0.08], [0, MIRROR.y0 - 0.04, mw + 0.16, 0.08], [-mw / 2 - 0.04, my, 0.08, mh], [mw / 2 + 0.04, my, 0.08, mh]]) mesh(new THREE.BoxGeometry(w, h, 0.06), gold, [x, y, 0.03], fw);
+    const bowM = std('#f58fb4', { roughness: 0.5 });
+    for (const s of [-1, 1]) mesh(new THREE.ConeGeometry(0.09, 0.16, 16), bowM, [s * 0.08, MIRROR.y1 + 0.1, 0.07], fw, [0, 0, s * Math.PI / 2], [1, 1, 0.45]);
+    mesh(new THREE.SphereGeometry(0.04, 12, 10), bowM, [0, MIRROR.y1 + 0.1, 0.08], fw);
+    // vidro levemente rosado
+    const glass = mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshBasicMaterial({ color: '#ffe6f2', transparent: true, opacity: 0.07, depthWrite: false }), [0, my, 0.002], fw);
+    glass.castShadow = glass.receiveShadow = false;
+  }
   // tapete redondo felpudo
   const rugTex = canvasTex(512, 512, (g, w) => {
     for (let r = 256; r > 0; r -= 26) { g.fillStyle = (r / 26 | 0) % 2 ? '#f7b6d2' : '#fbd3e1'; g.beginPath(); g.arc(256, 256, r, 0, TAU); g.fill(); }
@@ -194,12 +220,49 @@ const STAGE = new V3(0, 0, -1.6);
 const stage = new THREE.Group(); stage.position.copy(STAGE); scene.add(stage);
 mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.12, 48), std('#ffffff', { roughness: 0.35 }), [0, 0.06, 0], stage);
 mesh(new THREE.TorusGeometry(0.565, 0.012, 8, 64), std('#e8c070', { metalness: 0.7, roughness: 0.3 }), [0, 0.12, 0], stage, [Math.PI / 2, 0, 0]);
-const turntable = new THREE.Group(); turntable.position.y = 0.12; stage.add(turntable);
+const turntable = new THREE.Group(); turntable.name = 'turntable'; turntable.position.y = 0.12; stage.add(turntable);
+const roomRoot = new THREE.Group();
+for (const o of [...scene.children]) if (!o.isLight && o !== rig && o !== key.target) roomRoot.add(o);
+scene.add(roomRoot);
 
 // ---------------------------------------------------------------------------
 // Personagem
 // ---------------------------------------------------------------------------
-const char = new THREE.Group(); turntable.add(char);
+// (a mesma fábrica monta o personagem do palco e o reflexo dele no espelho)
+function lathe(profile, seg = 40) { return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
+const TORSO = [[0.001, 0.78], [0.09, 0.79], [0.128, 0.85], [0.132, 0.9], [0.112, 0.99], [0.106, 1.04], [0.118, 1.13], [0.132, 1.22], [0.142, 1.28], [0.1, 1.325], [0.04, 1.34], [0.001, 1.342]];
+function shade(hex, amt) {
+  const c = new THREE.Color(hex);
+  if (amt < 0) c.multiplyScalar(1 + amt); else c.lerp(new THREE.Color('#ffffff'), amt);
+  return '#' + c.getHexString();
+}
+const texCache = new Map();
+function patternTex(kind, color) {
+  const k = kind + color; if (texCache.has(k)) return texCache.get(k);
+  let t;
+  if (kind === 'listras') t = canvasTex(64, 64, (g) => { g.fillStyle = color; g.fillRect(0, 0, 64, 64); g.fillStyle = shade(color, color === '#ffffff' ? -0.25 : 0.65); g.fillRect(0, 0, 64, 20); g.fillRect(0, 32, 64, 20); }, [1, 4]);
+  if (kind === 'meia') t = canvasTex(64, 64, (g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64); g.fillStyle = color === '#ffffff' ? '#f58fb4' : color; g.fillRect(0, 0, 64, 32); }, [1, 6]);
+  if (kind === 'xadrez') t = canvasTex(128, 128, (g) => {
+    g.fillStyle = color; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = shade(color, -0.35); g.globalAlpha = 0.55; g.fillRect(0, 40, 128, 48); g.fillRect(40, 0, 48, 128);
+    g.globalAlpha = 0.8; g.fillStyle = shade(color, color === '#ffffff' ? -0.4 : 0.7); g.fillRect(0, 62, 128, 4); g.fillRect(62, 0, 4, 128); g.globalAlpha = 1;
+  }, [6, 2]);
+  if (kind === 'trico') t = canvasTex(64, 64, (g) => { g.fillStyle = color; g.fillRect(0, 0, 64, 64); g.fillStyle = shade(color, -0.08); for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 3, 64); }, [14, 3]);
+  texCache.set(k, t); return t;
+}
+const disposeTree = (g) => { for (const c of [...g.children]) { c.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); g.remove(c); } };
+const scaleProfile = (p, k, add = 0) => p.map(([r, y]) => [r * k + add, y]);
+
+const POSES = {
+  parado:  { L: [0, 0.12, 0, -0.15, 0], R: [0, 0.12, 0, -0.15, 0], head: 0.05, face: 'aberto' },
+  tchau:   { L: [0, 0.12, 0, -0.15, 0], R: [0, 2.5, 0, 0, -1.2], head: 0.12, face: 'feliz', wave: true },
+  fofo:    { L: [-0.75, -0.18, 0.5, -1.9, 0], R: [-0.75, -0.18, 0.5, -1.9, 0], head: 0.22, face: 'feliz' },
+  cintura: { L: [0.15, 0.55, 0, -0.3, 1.7], R: [0.15, 0.55, 0, -0.3, 1.7], head: -0.1, face: 'aberto' },
+  paz:     { L: [0, 0.12, 0, -0.15, 0], R: [-0.9, 0.55, 0, -2.0, 0.3], head: 0.18, face: 'feliz' },
+};
+let spin = 0;
+function makeCharacter(parent) {
+const char = new THREE.Group(); parent.add(char);
 const skinMat = std(look.skin, { roughness: 0.55 });
 const body = new THREE.Group(); char.add(body);          // tudo que respira junto
 const outfit = new THREE.Group(); body.add(outfit);
@@ -207,8 +270,6 @@ const head = new THREE.Group(); head.position.set(0, 1.5, 0); body.add(head);
 const hairG = new THREE.Group(); head.add(hairG);
 const accHead = new THREE.Group(); head.add(accHead);
 
-function lathe(profile, seg = 40) { return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
-const TORSO = [[0.001, 0.78], [0.09, 0.79], [0.128, 0.85], [0.132, 0.9], [0.112, 0.99], [0.106, 1.04], [0.118, 1.13], [0.132, 1.22], [0.142, 1.28], [0.1, 1.325], [0.04, 1.34], [0.001, 1.342]];
 mesh(lathe(TORSO), skinMat, [0, 0, 0], body, null, [1, 1, 0.74]);
 mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.12, 16), skinMat, [0, 1.38, 0], body);
 // cabeça com rosto desenhado
@@ -283,28 +344,6 @@ for (const s of [-1, 1]) {
 // ---------------------------------------------------------------------------
 // Roupas (refeitas a cada troca)
 // ---------------------------------------------------------------------------
-function shade(hex, amt) {
-  const c = new THREE.Color(hex);
-  if (amt < 0) c.multiplyScalar(1 + amt); else c.lerp(new THREE.Color('#ffffff'), amt);
-  return '#' + c.getHexString();
-}
-const texCache = new Map();
-function patternTex(kind, color) {
-  const k = kind + color; if (texCache.has(k)) return texCache.get(k);
-  let t;
-  if (kind === 'listras') t = canvasTex(64, 64, (g) => { g.fillStyle = color; g.fillRect(0, 0, 64, 64); g.fillStyle = shade(color, color === '#ffffff' ? -0.25 : 0.65); g.fillRect(0, 0, 64, 20); g.fillRect(0, 32, 64, 20); }, [1, 4]);
-  if (kind === 'meia') t = canvasTex(64, 64, (g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64); g.fillStyle = color === '#ffffff' ? '#f58fb4' : color; g.fillRect(0, 0, 64, 32); }, [1, 6]);
-  if (kind === 'xadrez') t = canvasTex(128, 128, (g) => {
-    g.fillStyle = color; g.fillRect(0, 0, 128, 128);
-    g.fillStyle = shade(color, -0.35); g.globalAlpha = 0.55; g.fillRect(0, 40, 128, 48); g.fillRect(40, 0, 48, 128);
-    g.globalAlpha = 0.8; g.fillStyle = shade(color, color === '#ffffff' ? -0.4 : 0.7); g.fillRect(0, 62, 128, 4); g.fillRect(62, 0, 4, 128); g.globalAlpha = 1;
-  }, [6, 2]);
-  if (kind === 'trico') t = canvasTex(64, 64, (g) => { g.fillStyle = color; g.fillRect(0, 0, 64, 64); g.fillStyle = shade(color, -0.08); for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 3, 64); }, [14, 3]);
-  texCache.set(k, t); return t;
-}
-const disposeTree = (g) => { for (const c of [...g.children]) { c.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); g.remove(c); } };
-const scaleProfile = (p, k, add = 0) => p.map(([r, y]) => [r * k + add, y]);
-
 function buildOutfit() {
   disposeTree(outfit); disposeTree(hairG); disposeTree(accHead);
   for (const a of arms) { disposeTree(a.upper); disposeTree(a.lower); }
@@ -485,17 +524,10 @@ function buildAcc() {
 // ---------------------------------------------------------------------------
 // Poses e animação
 // ---------------------------------------------------------------------------
-const POSES = {
-  parado:  { L: [0, 0.12, 0, -0.15, 0], R: [0, 0.12, 0, -0.15, 0], head: 0.05, face: 'aberto' },
-  tchau:   { L: [0, 0.12, 0, -0.15, 0], R: [0, 2.5, 0, 0, -1.2], head: 0.12, face: 'feliz', wave: true },
-  fofo:    { L: [-0.75, -0.18, 0.5, -1.9, 0], R: [-0.75, -0.18, 0.5, -1.9, 0], head: 0.22, face: 'feliz' },
-  cintura: { L: [0.15, 0.55, 0, -0.3, 1.7], R: [0.15, 0.55, 0, -0.3, 1.7], head: -0.1, face: 'aberto' },
-  paz:     { L: [0, 0.12, 0, -0.15, 0], R: [-0.9, 0.55, 0, -2.0, 0.3], head: 0.18, face: 'feliz' },
-};
-let spin = 0, blinkT = 2, faceState = '';
-function animate(t, dt) {
+let blinkT = 2, faceState = '';
+function animate(t, dt, driven) {
   const P = POSES[look.pose] || POSES.parado;
-  for (const a of arms) {
+  if (!driven) for (const a of arms) {
     const r = a.s < 0 ? P.R : P.L, k = Math.min(1, dt * 6);
     // [frente(x), abrir(z), girar(y), cotovelo x, cotovelo z]; z e y espelhados para cada lado
     a.sh.rotation.x += (r[0] - a.sh.rotation.x) * k;
@@ -507,15 +539,21 @@ function animate(t, dt) {
   }
   body.scale.y = 1 + Math.sin(t * 2.2) * 0.004;
   body.position.y = Math.sin(t * 2.2) * 0.002;
-  head.rotation.z += (P.head + Math.sin(t * 0.9) * 0.03 - head.rotation.z) * Math.min(1, dt * 4);
-  head.rotation.x = Math.sin(t * 0.7) * 0.03;
+  if (!driven) { head.rotation.z += (P.head + Math.sin(t * 0.9) * 0.03 - head.rotation.z) * Math.min(1, dt * 4); head.rotation.x = Math.sin(t * 0.7) * 0.03; }
   // piscar
   blinkT -= dt;
   let want = P.face;
   if (blinkT < 0) { want = 'fechado'; if (blinkT < -0.12) blinkT = 2 + Math.random() * 3; }
   if (want !== faceState) { faceState = want; drawFace(want); }
-  if (spin) turntable.rotation.y += dt * 0.8;
 }
+
+return { char, body, head, arms, buildOutfit, drawFace, animate, get face() { return faceState; }, setFace(f) { faceState = f; drawFace(f); } };
+}
+
+const A = makeCharacter(turntable);      // o personagem de verdade
+let mirrorRoot = null, twin = null;     // o quarto refletido e o reflexo do personagem
+function buildOutfit() { A.buildOutfit(); if (twin) twin.buildOutfit(); }
+function refreshFace() { A.setFace('-'); if (twin) twin.setFace('-'); }
 
 // ---------------------------------------------------------------------------
 // Painel do guarda-roupa (tela flutuante que você aponta e clica)
@@ -581,14 +619,15 @@ function drawPanel() {
     }
   } else {
     y = swatches('Tom de pele', SKINS, look.skin, (c) => { look.skin = c; buildOutfit(); }, y);
-    y = swatches('Cor dos olhos', EYES, look.eyes, (c) => { look.eyes = c; drawFace(); faceState = ''; }, y + 10);
+    y = swatches('Cor dos olhos', EYES, look.eyes, (c) => { look.eyes = c; refreshFace(); }, y + 10);
   }
   // rodapé
-  const foot = [['📸 Tirar foto', 'foto', () => { wantPhoto = true; }], ['🎲 Aleatório', 'rand', randomLook], ['↺ Começar de novo', 'reset', () => { look = Object.assign({}, DEFAULT_LOOK); buildOutfit(); }]];
+  const foot = [['📸 Foto', 'foto', () => { wantPhoto = true; }], [mirrorMode ? '🎭 Palco' : '🪞 Espelho', 'mirror', () => setMirror(!mirrorMode)],
+    ['🎲 Sortear', 'rand', randomLook], ['↺ Resetar', 'reset', () => { look = Object.assign({}, DEFAULT_LOOK); buildOutfit(); }]];
   foot.forEach(([label, id, fn], i) => {
-    const bx = X0 + i * 232, by = PH - 100, hov = btn(bx, by, 220, 72, id, fn);
-    pg.fillStyle = i === 0 ? (hov ? '#ff5aa3' : '#ff7eb6') : hov ? '#e8dcff' : '#f1eaff'; rr(bx, by, 220, 72, 24); pg.fill();
-    pg.fillStyle = i === 0 ? '#ffffff' : '#5a4a7a'; pg.font = `500 27px ${FONT}`; pg.textAlign = 'center'; pg.fillText(label, bx + 110, by + 37); pg.textAlign = 'left';
+    const bx = X0 + i * 174, by = PH - 100, hov = btn(bx, by, 164, 72, id, fn);
+    pg.fillStyle = i === 0 ? (hov ? '#ff5aa3' : '#ff7eb6') : i === 1 ? (hov ? '#9a7ee6' : '#b59cf0') : hov ? '#e8dcff' : '#f1eaff'; rr(bx, by, 164, 72, 24); pg.fill();
+    pg.fillStyle = i < 2 ? '#ffffff' : '#5a4a7a'; pg.font = `500 26px ${FONT}`; pg.textAlign = 'center'; pg.fillText(label, bx + 82, by + 37); pg.textAlign = 'left';
   });
   panelTex.needsUpdate = true;
   saveLook();
@@ -620,22 +659,27 @@ let wantPhoto = false;
 const photoCam = new THREE.PerspectiveCamera(30, 0.8, 0.1, 20);
 const frames = [];
 for (let i = 0; i < 3; i++) {
-  const g = new THREE.Group(); g.position.set(ROOM.w / 2 - 0.02, 1.55, -0.6 - i * 0.62); g.rotation.y = -Math.PI / 2; scene.add(g);
+  const g = new THREE.Group(); g.position.set(ROOM.w / 2 - 0.02, 1.55, -0.6 - i * 0.62); g.rotation.y = -Math.PI / 2; roomRoot.add(g);
   mesh(new THREE.BoxGeometry(0.46, 0.56, 0.03), std('#ffffff', { roughness: 0.4 }), [0, 0, 0], g);
   const rt = new THREE.WebGLRenderTarget(400, 500, { samples: 4 }); rt.texture.colorSpace = THREE.SRGBColorSpace;
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.5), new THREE.MeshBasicMaterial({ color: '#fbe7f1' }));
-  pic.position.z = 0.017; g.add(pic);
+  pic.position.z = 0.017; pic.name = 'pic' + i; g.add(pic);
   frames.push({ rt, pic });
 }
 let nextFrame = 0, flash = 0;
 function takePhoto() {
   const f = frames[nextFrame % 3]; nextFrame++;
-  photoCam.position.set(STAGE.x + 0.15, 1.15, STAGE.z + 1.9); photoCam.lookAt(STAGE.x, 0.95, STAGE.z);
+  if (mirrorMode) {   // selfie no espelho: a câmera fica nos seus olhos olhando o reflexo
+    A.head.getWorldPosition(photoCam.position); photoCam.fov = 44;
+    photoCam.lookAt(photoCam.position.x * 0.5, photoCam.position.y * 0.72, MIRROR_Z);
+  } else { photoCam.fov = 30; photoCam.position.set(STAGE.x + 0.15, 1.15, STAGE.z + 1.9); photoCam.lookAt(STAGE.x, 0.95, STAGE.z); }
+  photoCam.updateProjectionMatrix();
   const xrOn = renderer.xr.enabled; renderer.xr.enabled = false;
   panel.visible = false;
   renderer.setRenderTarget(f.rt); renderer.render(scene, photoCam); renderer.setRenderTarget(null);
   panel.visible = true; renderer.xr.enabled = xrOn;
   f.pic.material.dispose(); f.pic.material = new THREE.MeshBasicMaterial({ map: f.rt.texture, toneMapped: false });
+  const twinPic = mirrorRoot?.getObjectByName(f.pic.name); if (twinPic) twinPic.material = f.pic.material;
   flash = 1; sfx.photo();
   if (!renderer.xr.isPresenting) photoDownload(f.rt);
 }
@@ -676,7 +720,8 @@ const ctrls = [0, 1].map((i) => {
   const grip = renderer.xr.getControllerGrip(i); rig.add(grip);
   const handM = mesh(new THREE.SphereGeometry(0.04, 16, 12), std(look.skin, { roughness: 0.6 }), [0, 0, 0.02], grip, null, [0.8, 0.55, 1.1]);
   const st = { c, line, dot, grip, handM, gp: null, uv: null };
-  grip.addEventListener('connected', (e) => { st.gp = e.data.gamepad; });
+  grip.addEventListener('connected', (e) => { st.gp = e.data.gamepad; st.hand = e.data.handedness; });
+  grip.addEventListener('disconnected', () => { st.hand = null; });
   c.addEventListener('select', () => { if (st.uv) clickPanel(st.uv, i); });
   return st;
 });
@@ -693,7 +738,7 @@ function updateVRPointers() {
     setHover(i, st.uv);
     // analógico gira o palco
     const ax = st.gp?.axes?.[2] ?? 0;
-    if (Math.abs(ax) > 0.25) turntable.rotation.y += ax * 0.04;
+    if (Math.abs(ax) > 0.25 && !mirrorMode) turntable.rotation.y += ax * 0.04;
     st.handM.material.color.set(look.skin);
   }
 }
@@ -708,16 +753,116 @@ function mouseUV(e) {
 renderer.domElement.addEventListener('pointerdown', (e) => { if (!orbit.active) return; orbit.drag = true; orbit.moved = 0; renderer.domElement.setPointerCapture(e.pointerId); });
 renderer.domElement.addEventListener('pointermove', (e) => {
   if (!orbit.active) return;
-  if (orbit.drag) { orbit.moved += Math.abs(e.movementX) + Math.abs(e.movementY); if (orbit.moved > 6) { orbit.yaw -= e.movementX * 0.006; orbit.pitch = Math.max(-0.3, Math.min(0.8, orbit.pitch + e.movementY * 0.004)); } }
+  if (orbit.drag) { orbit.moved += Math.abs(e.movementX) + Math.abs(e.movementY); if (orbit.moved > 6) { orbit.yaw -= e.movementX * 0.006; orbit.pitch = Math.max(-0.3, Math.min(0.8, orbit.pitch + e.movementY * 0.004)); if (mirrorMode) { orbit.yaw = Math.max(-1.2, Math.min(1.2, orbit.yaw)); orbit.pitch = Math.max(-0.6, Math.min(0.5, orbit.pitch)); } } }
   setHover(2, mouseUV(e));
 });
 renderer.domElement.addEventListener('pointerup', (e) => { if (!orbit.active) return; orbit.drag = false; if (orbit.moved <= 6) { const uv = mouseUV(e); if (uv) clickPanel(uv, 2); } });
-renderer.domElement.addEventListener('wheel', (e) => { if (orbit.active) orbit.dist = Math.max(1.2, Math.min(3.2, orbit.dist + e.deltaY * 0.002)); }, { passive: true });
+renderer.domElement.addEventListener('wheel', (e) => { if (orbit.active && !mirrorMode) orbit.dist = Math.max(1.2, Math.min(3.2, orbit.dist + e.deltaY * 0.002)); }, { passive: true });
 function updateOrbit() {
+  if (mirrorMode) return;
+  camera.rotation.order = 'XYZ';
   const y = orbit.yaw, p = orbit.pitch;
   camera.position.set(ORBIT_T.x + Math.sin(y) * Math.cos(p) * orbit.dist, ORBIT_T.y + Math.sin(p) * orbit.dist, ORBIT_T.z + Math.cos(y) * Math.cos(p) * orbit.dist);
   camera.lookAt(ORBIT_T);
 }
+
+// ---------------------------------------------------------------------------
+// Modo espelho: você vira o personagem. A cabeça segue o óculos, os braços seguem
+// os controles (IK de dois ossos) e o espelho da parede mostra seu reflexo.
+// ---------------------------------------------------------------------------
+const SPOT = new V3(0, 0, MIRROR_Z - 1.35);
+const PANEL_STAGE = { p: panel.position.clone(), ry: panel.rotation.y };
+let mirrorMode = false, bodyYaw = 0, standH = 1.5;
+function setMirror(on) {
+  mirrorMode = on;
+  spin = 0; turntable.rotation.y = 0;
+  if (on) { scene.add(A.char); A.char.position.copy(SPOT); A.char.rotation.set(0, 0, 0); bodyYaw = 0; orbit.yaw = 0.38; orbit.pitch = -0.08; }
+  else { turntable.add(A.char); A.char.position.set(0, 0, 0); A.char.rotation.set(0, 0, 0); A.char.scale.setScalar(1); A.head.rotation.set(0, 0, 0); orbit.yaw = 0; orbit.pitch = 0.12; }
+  A.head.visible = !on;
+  for (const c of ctrls) c.handM.visible = !on;
+  if (on) { panel.position.set(SPOT.x + 0.95, 1.32, SPOT.z + 0.72); panel.lookAt(SPOT.x, 1.32, SPOT.z); }
+  else { panel.position.copy(PANEL_STAGE.p); panel.rotation.set(0, PANEL_STAGE.ry, 0); }
+  if (renderer.xr.isPresenting) placePlayer();
+  drawPanel();
+}
+function placePlayer() {
+  rig.rotation.set(0, mirrorMode ? Math.PI : 0, 0); rig.position.set(0, 0, 0); rig.updateMatrixWorld(true);
+  const h = camera.getWorldPosition(new V3()), target = mirrorMode ? SPOT : new V3(0, 0, 0);
+  rig.position.x += target.x - h.x; rig.position.z += target.z - h.z;
+}
+const hp = new V3(), hq = new THREE.Quaternion(), tq = new THREE.Quaternion(), fwd = new V3(), tgt = new V3();
+const qPi = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), Math.PI);
+const DOWN = new V3(0, -1, 0);
+const _S = new V3(), _E = new V3(), _d = new V3(), _pole = new V3(), _side = new V3(), _back = new V3(), _l = new V3();
+function ik(arm, T, sc) {
+  const a = 0.26 * sc, b = 0.245 * sc;
+  arm.sh.getWorldPosition(_S);
+  _d.copy(T).sub(_S); const dist = Math.min(Math.max(_d.length(), 0.02), (a + b) * 0.995); _d.normalize();
+  A.body.getWorldQuaternion(tq);
+  _side.set(arm.s, 0, 0).applyQuaternion(tq); _back.set(0, 0, -1).applyQuaternion(tq);
+  _pole.set(0, -1, 0).addScaledVector(_side, 0.7).addScaledVector(_back, 0.4);
+  _pole.addScaledVector(_d, -_pole.dot(_d)).normalize();
+  const cosA = Math.min(1, Math.max(-1, (a * a + dist * dist - b * b) / (2 * a * dist))), sinA = Math.sqrt(1 - cosA * cosA);
+  _E.copy(_S).addScaledVector(_d, a * cosA).addScaledVector(_pole, a * sinA);
+  _l.copy(_E).sub(_S).applyQuaternion(tq.invert()).normalize();
+  arm.sh.quaternion.setFromUnitVectors(DOWN, _l);
+  arm.sh.updateMatrixWorld(true);
+  _l.copy(T); arm.sh.worldToLocal(_l); _l.sub(arm.el.position).normalize();
+  arm.el.quaternion.setFromUnitVectors(DOWN, _l);
+}
+function driveVR(dt) {
+  camera.getWorldPosition(hp); camera.getWorldQuaternion(hq);
+  fwd.set(0, 0, -1).applyQuaternion(hq);
+  const yaw = Math.atan2(fwd.x, fwd.z);
+  let d = Math.atan2(Math.sin(yaw - bodyYaw), Math.cos(yaw - bodyYaw));
+  if (Math.abs(d) > 0.6) { bodyYaw += d - Math.sign(d) * 0.6; d = Math.sign(d) * 0.6; }
+  bodyYaw += d * Math.min(1, dt * 1.2);
+  if (hp.y > standH) standH = hp.y; else standH = Math.max(1.0, standH - dt * 0.004);
+  const sc = THREE.MathUtils.clamp(standH / 1.52, 0.6, 1.35);
+  A.char.scale.setScalar(sc);
+  A.char.rotation.set(0, bodyYaw, 0);
+  A.char.position.set(hp.x - Math.sin(bodyYaw) * 0.07 * sc, hp.y - 1.5 * sc, hp.z - Math.cos(bodyYaw) * 0.07 * sc);
+  A.char.updateMatrixWorld(true);
+  A.body.getWorldQuaternion(tq).invert();
+  A.head.quaternion.copy(tq).multiply(hq).multiply(qPi);
+  for (const st of ctrls) {
+    if (!st.hand || st.hand === 'none') continue;
+    st.grip.getWorldPosition(tgt);
+    ik(A.arms[st.hand === 'right' ? 0 : 1], tgt, sc);
+  }
+}
+function drivePC() {
+  A.char.scale.setScalar(1); A.char.position.copy(SPOT); A.char.rotation.set(0, orbit.yaw * 0.6, 0);
+  A.head.rotation.set(-orbit.pitch, orbit.yaw * 0.4, 0);
+  A.char.updateMatrixWorld(true);
+  A.head.localToWorld(camera.position.set(0, 0.015, 0.07));
+  camera.rotation.order = 'YXZ'; camera.rotation.set(orbit.pitch, Math.PI + orbit.yaw, 0);
+}
+function updateCharacters(t, dt) {
+  const vrDriven = mirrorMode && renderer.xr.isPresenting;
+  A.animate(t, dt, vrDriven);
+  if (spin && !mirrorMode) turntable.rotation.y += dt * 0.8;
+  if (mirrorMode) { if (renderer.xr.isPresenting) driveVR(dt); else if (orbit.active) drivePC(); }
+  // o reflexo copia o personagem (o pai dele tem escala z = -1, então vira imagem de espelho)
+  A.char.updateMatrixWorld(true);
+  twin.char.matrix.copy(A.char.matrixWorld); twin.char.matrixWorldNeedsUpdate = true;
+  twin.body.position.copy(A.body.position); twin.body.scale.copy(A.body.scale);
+  twin.head.quaternion.copy(A.head.quaternion);
+  for (let i = 0; i < 2; i++) { twin.arms[i].sh.quaternion.copy(A.arms[i].sh.quaternion); twin.arms[i].el.quaternion.copy(A.arms[i].el.quaternion); }
+  if (twin.face !== A.face) twin.setFace(A.face);
+}
+
+// o quarto refletido: uma cópia espelhada atrás da parede, vista pelo buraco do espelho
+mirrorRoot = roomRoot.clone();
+{
+  const drop = [];
+  mirrorRoot.traverse((o) => { if (o.userData.noMirror) drop.push(o); });
+  for (const o of drop) o.removeFromParent();
+  mirrorRoot.getObjectByName('turntable').clear();
+}
+mirrorRoot.position.z = 2 * MIRROR_Z; mirrorRoot.scale.z = -1;
+scene.add(mirrorRoot);
+twin = makeCharacter(mirrorRoot); twin.char.matrixAutoUpdate = false;
 
 // ---------------------------------------------------------------------------
 // Laço
@@ -725,7 +870,7 @@ function updateOrbit() {
 const clock = new THREE.Timer();
 renderer.setAnimationLoop(() => {
   clock.update(); const dt = Math.min(clock.getDelta(), 0.05), t = clock.getElapsed();
-  animate(t, dt);
+  updateCharacters(t, dt);
   if (renderer.xr.isPresenting) updateVRPointers(); else updateOrbit();
   if (wantPhoto) { wantPhoto = false; takePhoto(); }
   flash = Math.max(0, flash - dt * 3); flashMesh.material.opacity = flash * 0.8; flashMesh.visible = flash > 0;
@@ -738,13 +883,15 @@ if (document.fonts) document.fonts.ready.then(() => drawPanel());
 // ---------------------------------------------------------------------------
 // Entrada pelo menu HTML
 // ---------------------------------------------------------------------------
-export function playPC() { orbit.active = true; }
+export function playPC(mirror = false) { orbit.active = true; if (mirror !== mirrorMode) setMirror(mirror); }
 export async function playVR(session) {
   await renderer.xr.setSession(session);
   orbit.active = false;
-  camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+  camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); camera.rotation.order = 'XYZ';
   rig.position.set(0, 0, 0);
+  if (!mirrorMode) setMirror(true);      // no VR você começa sendo o personagem
+  setTimeout(placePlayer, 400);
 }
-export const onSessionEnd = () => { camera.position.set(0, 1.4, 0.8); };
-window.__c = { ORBIT_T, panel, look, buildOutfit, drawPanel, clickPanel, setTab: (t) => { tab = t; drawPanel(); }, setLook: (o) => { Object.assign(look, o); buildOutfit(); drawPanel(); }, orbit, camera, takePhoto: () => { wantPhoto = true; }, turntable, renderer, buttons: () => buttons };
+export const onSessionEnd = () => { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); if (mirrorMode) setMirror(false); };
+window.__c = { A, twin, setMirror, ik, ORBIT_T, panel, look, buildOutfit, drawPanel, clickPanel, setTab: (t) => { tab = t; drawPanel(); }, setLook: (o) => { Object.assign(look, o); buildOutfit(); drawPanel(); }, orbit, camera, takePhoto: () => { wantPhoto = true; }, turntable, renderer, buttons: () => buttons };
 updateOrbit();

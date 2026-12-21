@@ -21,6 +21,7 @@
   button:active { transform: scale(.97); }
   #btnVR { background: linear-gradient(135deg, #ff7eb6, #b58cf0); color: #fff; box-shadow: 0 8px 20px rgba(255,126,182,.4); }
   #btnPC { background: #f1eaff; color: #6a55a8; }
+  #btnMirror { background: #fdeaf3; color: #c2457f; }
   #status { color: #d6336c; font-size: 14px; min-height: 1em; margin-top: 6px; }
   ul { padding-left: 18px; margin: 14px 0 0; color: #8a6a7e; font-size: 15px; line-height: 1.5; }
   .ver { color: #c7aebd; font-size: 12px; margin-top: 10px; }
@@ -37,24 +38,26 @@
   <div class="sub">Monte o look do seu personagem no seu quartinho: cabelo, blusas, saias, meias, sapatos e acessórios. Escolha uma pose e tire fotos!</div>
   <button id="btnVR">Entrar no VR</button>
   <button id="btnPC">Jogar no navegador</button>
+  <button id="btnMirror">🪞 Ser o personagem (espelho)</button>
   <div id="status"></div>
   <ul>
-    <li><b>VR:</b> aponte o laser para o guarda-roupa e aperte o <b>gatilho</b>. O analógico gira o palco.</li>
+    <li><b>VR:</b> você vira o personagem na frente de um <b>espelho</b>: a cabeça e os braços seguem você. Aponte o laser para o guarda-roupa e aperte o <b>gatilho</b>. O botão 🪞/🎭 troca entre espelho e palco.</li>
     <li><b>PC/celular:</b> clique no guarda-roupa; arraste para girar a câmera e use a rodinha para zoom.</li>
     <li>As fotos aparecem nos quadros da parede. O seu look fica salvo.</li>
   </ul>
-  <div class="ver">versão 1</div>
+  <div class="ver">versão 2</div>
 </div></div>
 <button id="back">← Menu</button>
 <a id="lastPhoto" download="meu-look.png">⬇ Baixar foto</a>
-<div id="tip">Clique no guarda-roupa · arraste para girar · rodinha = zoom</div>
+<div id="tip">Clique no guarda-roupa · arraste para girar</div>
 <script type="module">
-import { playPC, playVR, initAudio, onSessionEnd } from './game.js?v=1';
+import { playPC, playVR, initAudio, onSessionEnd } from './game.js?v=2';
 const $ = (id) => document.getElementById(id);
 const SITE = 'https://filhodavih-ai.github.io/Davih-Telles/closet/';
 const isQuest = /OculusBrowser|Quest|Oculus/i.test(navigator.userAgent);
 function menu(show) { $('menu').style.display = show ? 'flex' : 'none'; $('back').style.display = show ? 'none' : 'block'; $('tip').style.display = show ? 'none' : 'block'; }
-$('btnPC').onclick = () => { initAudio(); menu(false); playPC(); };
+$('btnPC').onclick = () => { initAudio(); menu(false); playPC(false); };
+$('btnMirror').onclick = () => { initAudio(); menu(false); playPC(true); };
 $('back').onclick = () => location.reload();
 $('btnVR').onclick = async () => {
   initAudio();
